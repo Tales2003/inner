@@ -7836,7 +7836,17 @@ export default function PainelPage() {
   const [menuPausa, setMenuPausa] = useState(false);
   const [verSemResposta, setVerSemResposta] = useState(false);
   const [verBusca, setVerBusca] = useState(false);
-  const [texto, setTexto] = useState('');
+  // Texto do campo de mensagem: fica só no campo e numa ref, para digitar não redesenhar o painel inteiro.
+  // O estado guarda apenas um resumo (vazio, comando "/" de resposta rápida ou "tem texto"),
+  // que só muda em poucos momentos, então o React não refaz a tela a cada tecla.
+  const textoRef = useRef('');
+  const [texto, setTextoResumo] = useState('');
+  const setTexto = useCallback((v: string) => {
+    textoRef.current = v;
+    const campo = campoRef.current;
+    if (campo && campo.value !== v) campo.value = v;
+    setTextoResumo(!v.trim() ? '' : v.startsWith('/') && !/\s/.test(v) ? v : '\u0001');
+  }, []);
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState('');
   const [anexo, setAnexo] = useState<Anexo | null>(null);
@@ -7861,9 +7871,11 @@ export default function PainelPage() {
 
   function ajustarAltura(el: HTMLTextAreaElement | null) {
     if (!el) return;
+    const antes = el.style.height;
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
-    fimRef.current?.scrollIntoView({ block: 'end' });
+    // Só rola a conversa quando o campo muda de altura (rolar a cada tecla deixa a digitação lenta)
+    if (el.style.height !== antes) fimRef.current?.scrollIntoView({ block: 'end' });
   }
 
   useEffect(() => {
@@ -8215,7 +8227,7 @@ export default function PainelPage() {
   }
 
   async function enviar() {
-    const t = texto.trim();
+    const t = textoRef.current.trim();
     if ((!t && !anexo) || !aberta || enviando || subindo) return;
     setEnviando(true);
     setAviso('');
@@ -8730,7 +8742,7 @@ export default function PainelPage() {
                                 ref={campoRef}
                                 rows={1}
                                 placeholder={anexo ? 'Legenda (opcional)' : 'Mensagem ou / para respostas rápidas'}
-                                value={texto}
+                                defaultValue={textoRef.current}
                                 onChange={(e) => { setTexto(e.target.value); ajustarAltura(e.target); }}
                                 onPaste={(e) => {
                                   const f = Array.from(e.clipboardData.files ?? [])[0];
