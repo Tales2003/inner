@@ -1589,12 +1589,13 @@ type DadosFin = {
   hoje: string;
   lancamentos: Lancamento[];
   uso: { dia: string; openai_chamadas: number; tokens_entrada: number; tokens_cache: number; tokens_saida: number }[];
+  custos_dia?: { dia: string; fornecedor: number | string; brindes: number | string; contingencia: number | string }[];
   meta: { ok: boolean; erro?: string; moeda?: string; dias: Record<string, { custo: number; pagas: number; gratis: number }> };
   config: Record<string, string>;
   ultimo: { faturamento: string | null; ads: string | null; entrega?: string | null };
 };
 type Periodo = 'hoje' | 'ontem' | '7' | '30' | 'mes' | 'mes_passado' | 'outro';
-type DiaFin = { dia: string; fat: number; vendas: number; ads: number; ent: number; meta: number; ia: number; temFat: boolean; temAds: boolean; temEnt: boolean; fatAuto: boolean };
+type DiaFin = { dia: string; fat: number; vendas: number; ads: number; ent: number; cont: number; meta: number; ia: number; temFat: boolean; temAds: boolean; fatAuto: boolean };
 
 const PERIODOS: { id: Periodo; nome: string }[] = [
   { id: 'hoje', nome: 'Hoje' }, { id: 'ontem', nome: 'Ontem' }, { id: '7', nome: '7 dias' }, { id: '30', nome: '30 dias' },
@@ -1812,12 +1813,19 @@ function AbaFinanceiro({ senha, onErro }: { senha: string; onErro: (e: unknown) 
     const fatorMeta = (dados.meta.moeda ?? 'USD') === 'BRL' ? 1 : cot;
     const limite = fim < dados.hoje ? fim : dados.hoje;
     const dias = ini <= limite ? listaDias(ini, limite) : [];
-    const mapa = new Map<string, DiaFin>(dias.map((d) => [d, { dia: d, fat: 0, vendas: 0, ads: 0, ent: 0, meta: 0, ia: 0, temFat: false, temAds: false, temEnt: false, fatAuto: false }]));
+    const mapa = new Map<string, DiaFin>(dias.map((d) => [d, { dia: d, fat: 0, vendas: 0, ads: 0, ent: 0, cont: 0, meta: 0, ia: 0, temFat: false, temAds: false, fatAuto: false }]));
     for (const u of dados.uso) {
       const x = mapa.get(u.dia);
       if (!x) continue;
       const semCache = Math.max(0, Number(u.tokens_entrada) - Number(u.tokens_cache));
       x.ia = ((semCache * pe + Number(u.tokens_cache) * pc + Number(u.tokens_saida) * ps) / 1e6) * cot;
+    }
+    // Fornecedor (pedidos enviados + brindes) e contingência vêm direto do sistema
+    for (const cd of dados.custos_dia ?? []) {
+      const x = mapa.get(cd.dia);
+      if (!x) continue;
+      x.ent = Number(cd.fornecedor ?? 0) + Number(cd.brindes ?? 0);
+      x.cont = Number(cd.contingencia ?? 0);
     }
     for (const [d, m] of Object.entries(dados.meta.dias ?? {})) {
       const x = mapa.get(d);
@@ -1825,18 +1833,17 @@ function AbaFinanceiro({ senha, onErro }: { senha: string; onErro: (e: unknown) 
     }
     const cobertosFat = new Set<string>();
     const cobertosAds = new Set<string>();
-    const cobertosEnt = new Set<string>();
     for (const l of dados.lancamentos) {
+      if (l.tipo === 'entrega') continue; // custo do fornecedor agora é automático
       const n = nDias(l.inicio, l.fim);
       const porDia = Number(l.valor) / n;
       const vendasDia = (l.vendas ?? 0) / n;
       for (const d of listaDias(l.inicio, l.fim)) {
-        (l.tipo === 'faturamento' ? cobertosFat : l.tipo === 'ads' ? cobertosAds : cobertosEnt).add(d);
+        (l.tipo === 'faturamento' ? cobertosFat : cobertosAds).add(d);
         const x = mapa.get(d);
         if (!x) continue;
         if (l.tipo === 'faturamento') { x.fat += porDia; x.vendas += vendasDia; x.temFat = true; }
-        else if (l.tipo === 'ads') { x.ads += porDia; x.temAds = true; }
-        else { x.ent += porDia; x.temEnt = true; }
+        else { x.ads += porDia; x.temAds = true; }
       }
     }
     // Dias sem faturamento lançado à mão usam as vendas registradas no sistema (valor da conversão + loja)
@@ -1850,17 +1857,16 @@ function AbaFinanceiro({ senha, onErro }: { senha: string; onErro: (e: unknown) 
     }
     const linhas = dias.map((d) => mapa.get(d)!);
     const t = linhas.reduce((a, x) => ({
-      fat: a.fat + x.fat, vendas: a.vendas + x.vendas, ads: a.ads + x.ads, ent: a.ent + x.ent, meta: a.meta + x.meta, ia: a.ia + x.ia,
-    }), { fat: 0, vendas: 0, ads: 0, ent: 0, meta: 0, ia: 0 });
+      fat: a.fat + x.fat, vendas: a.vendas + x.vendas, ads: a.ads + x.ads, ent: a.ent + x.ent, cont: a.cont + x.cont, meta: a.meta + x.meta, ia: a.ia + x.ia,
+    }), { fat: 0, vendas: 0, ads: 0, ent: 0, cont: 0, meta: 0, ia: 0 });
     const auto = t.meta + t.ia;
-    const lucro = t.fat - t.ads - t.ent - auto;
+    const lucro = t.fat - t.ads - t.ent - t.cont - auto;
     const semFat = dias.filter((d) => !cobertosFat.has(d));
     const semAds = dias.filter((d) => !cobertosAds.has(d));
-    const semEnt = dias.filter((d) => !cobertosEnt.has(d));
     return {
-      linhas: [...linhas].reverse(), t, auto, lucro, semFat, semAds, semEnt, fatAuto,
-      lacunaFat: primeiraLacuna(dias, cobertosFat), lacunaAds: primeiraLacuna(dias, cobertosAds), lacunaEnt: primeiraLacuna(dias, cobertosEnt),
-      maiorDia: Math.max(1, ...linhas.map((x) => Math.max(x.fat, x.ads + x.ent + x.meta + x.ia))),
+      linhas: [...linhas].reverse(), t, auto, lucro, semFat, semAds, fatAuto,
+      lacunaFat: primeiraLacuna(dias, cobertosFat), lacunaAds: primeiraLacuna(dias, cobertosAds),
+      maiorDia: Math.max(1, ...linhas.map((x) => Math.max(x.fat, x.ads + x.ent + x.cont + x.meta + x.ia))),
     };
   }, [dados, ini, fim, vendasAuto]);
 
@@ -1929,11 +1935,10 @@ function AbaFinanceiro({ senha, onErro }: { senha: string; onErro: (e: unknown) 
   const c = calc;
   const roas = c && c.t.ads > 0 ? c.t.fat / c.t.ads : null;
   const ticket = c && c.t.vendas > 0 ? c.t.fat / c.t.vendas : null;
-  const cpv = c && c.t.vendas > 0 ? (c.t.ads + c.t.ent + c.auto) / c.t.vendas : null;
+  const cpv = c && c.t.vendas > 0 ? (c.t.ads + c.t.ent + c.t.cont + c.auto) / c.t.vendas : null;
   const margem = c && c.t.fat > 0 ? c.lucro / c.t.fat : null;
   const ultFat = dados?.ultimo.faturamento;
   const ultAds = dados?.ultimo.ads;
-  const ultEnt = dados?.ultimo.entrega;
 
   return (
     <div className="wa-prompt">
@@ -1941,7 +1946,7 @@ function AbaFinanceiro({ senha, onErro }: { senha: string; onErro: (e: unknown) 
         <div className="adm-topo">
           <div>
             <h2>Financeiro</h2>
-            <p>Tudo que entrou e saiu. Anúncios (por número) e entrega dos serviços são lançados aqui. Faturamento entra sozinho pelas vendas confirmadas; se você lançar à mão para conferir, o lançamento vale no lugar. Mensagens da Meta e IA (tokens) entram sozinhos. No fim, o retorno de cada número e o lucro de cada pacote.</p>
+            <p>Tudo que entrou e saiu. Só os anúncios (por número) são lançados aqui. Faturamento entra sozinho pelas vendas confirmadas; se você lançar à mão para conferir, o lançamento vale no lugar. Fornecedor (pedidos enviados), mensagens da Meta e IA (tokens) entram sozinhos. Contingência vem dos gastos lançados na aba Contingência. No fim, o retorno de cada número e o lucro de cada pacote.</p>
           </div>
           <button className="wa-botao-sec" onClick={carregar} disabled={carregando}>{carregando ? 'Atualizando…' : 'Atualizar'}</button>
         </div>
@@ -1972,21 +1977,18 @@ function AbaFinanceiro({ senha, onErro }: { senha: string; onErro: (e: unknown) 
             <div className="fin-ultimos">
               <span>Último faturamento: <b>{ultFat ? dataCurta(ultFat) : 'nenhum'}</b></span>
               <span>Último gasto com anúncios: <b>{ultAds ? dataCurta(ultAds) : 'nenhum'}</b></span>
-              <span>Última entrega dos serviços: <b>{ultEnt ? dataCurta(ultEnt) : 'nenhuma'}</b></span>
             </div>
           </div>
           {!form ? (
             <div className="fin-botoes">
               <button className="wa-botao-pri" onClick={() => abrirForm('faturamento')}>+ Faturamento</button>
               <button className="wa-botao-sec" onClick={() => abrirForm('ads')}>+ Gasto com anúncios</button>
-              <button className="wa-botao-sec" onClick={() => abrirForm('entrega')}>+ Entrega dos serviços</button>
             </div>
           ) : (
             <form className="fin-form" onSubmit={(e) => { e.preventDefault(); salvar(); }}>
               <div className="fin-tipo">
                 <button type="button" className={form.tipo === 'faturamento' ? 'ativo' : ''} onClick={() => abrirForm('faturamento', form.de, form.ate)}>Faturamento</button>
                 <button type="button" className={form.tipo === 'ads' ? 'ativo' : ''} onClick={() => abrirForm('ads', form.de, form.ate)}>Gasto com anúncios</button>
-                <button type="button" className={form.tipo === 'entrega' ? 'ativo' : ''} onClick={() => abrirForm('entrega', form.de, form.ate)}>Entrega dos serviços</button>
               </div>
 
               <div className="fin-atalhos">
@@ -2057,7 +2059,7 @@ function AbaFinanceiro({ senha, onErro }: { senha: string; onErro: (e: unknown) 
           <div className="wa-carregando">Calculando…</div>
         ) : (
           <>
-            {(c.lacunaFat || c.lacunaAds || c.lacunaEnt) && (
+            {(c.lacunaFat || c.lacunaAds) && (
               <div className="fin-alerta">
                 {c.lacunaFat && (
                   <div>
@@ -2069,12 +2071,6 @@ function AbaFinanceiro({ senha, onErro }: { senha: string; onErro: (e: unknown) 
                   <div>
                     <span>Sem gasto com anúncios lançado em <b>{c.semAds.length} {c.semAds.length === 1 ? 'dia' : 'dias'}</b>.</span>
                     <button className="wa-link" onClick={() => abrirForm('ads', c.lacunaAds![0], c.lacunaAds![1])}>Lançar {periodoTexto(c.lacunaAds[0], c.lacunaAds[1])}</button>
-                  </div>
-                )}
-                {c.lacunaEnt && (
-                  <div>
-                    <span>Sem custo de entrega dos serviços lançado em <b>{c.semEnt.length} {c.semEnt.length === 1 ? 'dia' : 'dias'}</b>.</span>
-                    <button className="wa-link" onClick={() => abrirForm('entrega', c.lacunaEnt![0], c.lacunaEnt![1])}>Lançar {periodoTexto(c.lacunaEnt[0], c.lacunaEnt[1])}</button>
                   </div>
                 )}
               </div>
@@ -2090,12 +2086,16 @@ function AbaFinanceiro({ senha, onErro }: { senha: string; onErro: (e: unknown) 
                 <small>{roas !== null ? `ROAS ${roas.toFixed(2).replace('.', ',')} (cada R$ 1 voltou ${din(roas)})` : 'sem gasto lançado'}</small>
               </div>
               <div className="adm-card">
-                <span>Entrega dos serviços</span><strong>{din(c.t.ent)}</strong>
-                <small>{c.t.fat > 0 && c.t.ent > 0 ? `${((c.t.ent / c.t.fat) * 100).toFixed(0)}% do faturamento` : 'custo para entregar os engajamentos'}</small>
+                <span>Fornecedor</span><strong>{din(c.t.ent)}</strong>
+                <small>{c.t.fat > 0 && c.t.ent > 0 ? `${((c.t.ent / c.t.fat) * 100).toFixed(0)}% do faturamento · automático` : 'pedidos enviados ao fornecedor, automático'}</small>
               </div>
               <div className="adm-card">
-                <span>Custos automáticos</span><strong>{din(c.auto)}</strong>
+                <span>Mensagens e IA</span><strong>{din(c.auto)}</strong>
                 <small>Mensagens {din(c.t.meta)} · IA {din(c.t.ia)}</small>
+              </div>
+              <div className="adm-card">
+                <span>Contingência</span><strong>{din(c.t.cont)}</strong>
+                <small>gastos lançados na aba Contingência</small>
               </div>
               <div className="adm-card">
                 <span>Lucro</span><strong className={c.lucro >= 0 ? 'fin-pos' : 'fin-neg'}>{din(c.lucro)}</strong>
@@ -2108,11 +2108,11 @@ function AbaFinanceiro({ senha, onErro }: { senha: string; onErro: (e: unknown) 
               <div className="fin-tabela-rolagem">
                 <table className="adm-tabela fin-tabela">
                   <thead>
-                    <tr><th>Dia</th><th>Faturamento</th><th>Vendas</th><th>Anúncios</th><th>Entrega</th><th>Mensagens</th><th>IA</th><th>Lucro</th></tr>
+                    <tr><th>Dia</th><th>Faturamento</th><th>Vendas</th><th>Anúncios</th><th>Fornecedor</th><th>Contingência</th><th>Mensagens</th><th>IA</th><th>Lucro</th></tr>
                   </thead>
                   <tbody>
                     {c.linhas.map((x) => {
-                      const lucro = x.fat - x.ads - x.ent - x.meta - x.ia;
+                      const lucro = x.fat - x.ads - x.ent - x.cont - x.meta - x.ia;
                       return (
                         <tr key={x.dia}>
                           <td><b>{dataCurta(x.dia)}</b> <span className="fin-semana">{diaSemanaCurto(x.dia)}</span></td>
@@ -2120,7 +2120,8 @@ function AbaFinanceiro({ senha, onErro }: { senha: string; onErro: (e: unknown) 
                             <i className="fin-barra" style={{ width: `${(x.fat / c.maiorDia) * 100}%` }} /></td>
                           <td>{(x.temFat || x.fatAuto) && x.vendas ? (Number.isInteger(Math.round(x.vendas * 10) / 10) ? numero(x.vendas) : `≈ ${x.vendas.toFixed(1).replace('.', ',')}`) : ''}</td>
                           <td>{x.temAds ? din(x.ads) : <span className="fin-falta">não lançado</span>}</td>
-                          <td>{x.temEnt ? din(x.ent) : <span className="fin-falta">não lançado</span>}</td>
+                          <td>{din(x.ent)}</td>
+                          <td>{din(x.cont)}</td>
                           <td>{din(x.meta)}</td>
                           <td>{din(x.ia)}</td>
                           <td className={lucro >= 0 ? 'fin-pos' : 'fin-neg'}>{din(lucro)}</td>
@@ -2130,7 +2131,7 @@ function AbaFinanceiro({ senha, onErro }: { senha: string; onErro: (e: unknown) 
                   </tbody>
                   <tfoot>
                     <tr>
-                      <td>Total</td><td>{din(c.t.fat)}</td><td>{c.t.vendas ? numero(c.t.vendas) : ''}</td><td>{din(c.t.ads)}</td><td>{din(c.t.ent)}</td>
+                      <td>Total</td><td>{din(c.t.fat)}</td><td>{c.t.vendas ? numero(c.t.vendas) : ''}</td><td>{din(c.t.ads)}</td><td>{din(c.t.ent)}</td><td>{din(c.t.cont)}</td>
                       <td>{din(c.t.meta)}</td><td>{din(c.t.ia)}</td><td className={c.lucro >= 0 ? 'fin-pos' : 'fin-neg'}>{din(c.lucro)}</td>
                     </tr>
                   </tfoot>
