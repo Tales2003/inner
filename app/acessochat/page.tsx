@@ -1663,7 +1663,7 @@ type BaseRepasse = {
   inicio: string; ate: string; reserva: number; cotacao: number; ia_usd: number; ia_limite_tales_usd: number;
   ia_tales: number; ia_leon: number; cont_tales: number; cont_leon: number;
   ja_distribuido: number; ja_reembolsado_tales: number; ja_reembolsado_leon: number; ja_pix_tales: number;
-  historico: { id: number; sexta: string; lucro_distribuido: number; tales_lucro: number; leon_lucro: number; tales_reembolso: number; leon_reembolso: number; pix_tales: number; caixa_antes: number | null; feito_em: string; quem: string | null }[];
+  historico: { id: number; sexta: string; lucro_distribuido: number; tales_lucro: number; leon_lucro: number; tales_reembolso: number; leon_reembolso: number; pix_tales: number; caixa_antes: number | null; feito_em: string; quem: string | null; avulso?: boolean }[];
 };
 const proximaSexta = (hoje: string) => {
   const dow = new Date(`${hoje}T12:00:00Z`).getUTCDay();
@@ -1677,6 +1677,7 @@ function RepasseSexta({ senha, onErro }: { senha: string; onErro: (e: unknown) =
   const [met, setMet] = useState<MetricasClientes | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState('');
+  const [avulso, setAvulso] = useState<{ aberto: boolean; valor: string; dia: string; obs: string }>({ aberto: false, valor: '', dia: hoje, obs: '' });
   const carregar = useCallback(async () => {
     try {
       const b = await chamar<BaseRepasse>(senha, { acao: 'repasse_base', ate: hoje }, CENTRAL_URL);
@@ -1721,6 +1722,30 @@ function RepasseSexta({ senha, onErro }: { senha: string; onErro: (e: unknown) =
     } catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
   }
 
+  // Pagamento fora do padrão (ex.: Pix adiantado antes da sexta). Primeiro abate o que o Tales tem a receber de reembolso;
+  // o que passar disso conta como lucro, e o Leon fica com a mesma parte (50% para cada).
+  async function lancarAvulso() {
+    const valor = r2(Number(avulso.valor.replace(/\./g, '').replace(',', '.')));
+    if (!Number.isFinite(valor) || valor <= 0) { setErro('Informe o valor do Pix.'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(avulso.dia) || avulso.dia > hoje) { setErro('Escolha uma data até hoje.'); return; }
+    if (base!.historico.some((h) => h.sexta === avulso.dia)) { setErro('Já existe um repasse lançado nesse dia. Escolha outra data ou desfaça o lançamento.'); return; }
+    const rT2 = Math.min(valor, pendT);
+    const lucroT = r2(valor - rT2);
+    setOcupado(true);
+    try {
+      await chamar(senha, { acao: 'repasse_marcar', sexta: avulso.dia, lucro_distribuido: r2(lucroT * 2), tales_lucro: lucroT, leon_lucro: lucroT, tales_reembolso: r2(rT2), leon_reembolso: 0, pix_tales: valor, caixa_antes: r2(caixa), dados: { avulso: true, obs: avulso.obs.trim() || null } }, CENTRAL_URL);
+      setAvulso({ aberto: false, valor: '', dia: hoje, obs: '' });
+      setErro('');
+      await carregar();
+    } catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
+  }
+  async function desfazer(dia: string) {
+    if (!confirm(`Desfazer o lançamento de ${dataCurta(dia)}?`)) return;
+    setOcupado(true);
+    try { await chamar(senha, { acao: 'repasse_desmarcar', sexta: dia }, CENTRAL_URL); await carregar(); }
+    catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
+  }
+
   return (
     <section className="adm-bloco rep">
       <h3>Repasse de sexta · {dataCurta(sexta)}{sexta === hoje ? ' (hoje)' : ''}</h3>
@@ -1750,12 +1775,29 @@ function RepasseSexta({ senha, onErro }: { senha: string; onErro: (e: unknown) =
           {feito ? `Pix de ${dataCurta(sexta)} feito: ${din(Number(feito.pix_tales))} para o Tales` : `Marcar Pix de ${dataCurta(sexta)} como feito`}
         </label>
       )}
+      {papel !== 'espectador' && !avulso.aberto && (
+        <button className="wa-link" style={{ marginTop: 8 }} onClick={() => setAvulso({ ...avulso, aberto: true, dia: hoje })}>+ Lançar pagamento fora da data (outro valor)</button>
+      )}
+      {papel !== 'espectador' && avulso.aberto && (
+        <div className="fin-form" style={{ marginTop: 10 }}>
+          <p className="dsp-nota">Use quando o Leon mandar um Pix antes da sexta ou num valor diferente do calculado. O valor abate primeiro o reembolso do Tales; o resto conta como lucro dividido (o Leon fica com a mesma parte). A sexta seguinte já desconta esse valor.</p>
+          <div className="dsp-campos fin-campos">
+            <label><span>Valor do Pix para o Tales</span><input inputMode="decimal" placeholder="300,00" value={avulso.valor} onChange={(e) => setAvulso({ ...avulso, valor: e.target.value })} /></label>
+            <label><span>Data do Pix</span><input type="date" max={hoje} value={avulso.dia} onChange={(e) => setAvulso({ ...avulso, dia: e.target.value })} /></label>
+            <label className="fin-obs"><span>Observação (opcional)</span><input placeholder="Ex.: adiantamento" value={avulso.obs} onChange={(e) => setAvulso({ ...avulso, obs: e.target.value })} /></label>
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <button className="wa-botao" disabled={ocupado} onClick={lancarAvulso}>{ocupado ? 'Salvando…' : 'Lançar pagamento'}</button>
+            <button className="wa-botao-sec" disabled={ocupado} onClick={() => setAvulso({ ...avulso, aberto: false })}>Cancelar</button>
+          </div>
+        </div>
+      )}
       {base.historico.filter((h) => h.sexta !== sexta).length > 0 && (
         <details className="com2-mais">
-          <summary>Sextas anteriores</summary>
+          <summary>Repasses anteriores</summary>
           <ul className="cont-lista">
             {base.historico.filter((h) => h.sexta !== sexta).map((h) => (
-              <li key={h.id}><span>✅ {dataCurta(h.sexta)}: Pix de {din(Number(h.pix_tales))} para o Tales · Leon ficou com {din(Number(h.leon_reembolso) + Number(h.leon_lucro))}</span><b>lucro dividido {din(Number(h.lucro_distribuido))}</b></li>
+              <li key={h.id}><span>✅ {dataCurta(h.sexta)}{h.avulso ? ' (fora da data)' : ''}: Pix de {din(Number(h.pix_tales))} para o Tales · Leon ficou com {din(Number(h.leon_reembolso) + Number(h.leon_lucro))}</span><b>lucro dividido {din(Number(h.lucro_distribuido))}{papel === 'dono' && <> · <button className="wa-link" disabled={ocupado} onClick={() => desfazer(h.sexta)}>desfazer</button></>}</b></li>
             ))}
           </ul>
         </details>
