@@ -1823,6 +1823,7 @@ const ADS_URL = API.replace(/\/painel\/?$/, '/ads-gerenciador');
 type AdsMetricas = {
   gasto: number; impressoes: number; alcance: number; frequencia: number; cliques: number; ctr: number; cpm: number;
   conversas: number; custo_conversa: number | null; respostas: number; compras: number; valor_compras: number; custo_compra: number | null;
+  leads_reais: number; vendas_reais: number; faturamento_real: number; custo_venda_real: number | null; retorno_real: number | null;
 };
 type AdsLinha = AdsMetricas & {
   id: string; nome: string; status: string; entrega: string; orcamento_dia: number | null; orcamento_total: number | null;
@@ -1851,6 +1852,10 @@ const COLS_ADS: ColAds[] = [
   { chave: 'gasto', titulo: 'Valor usado', valor: (l) => l.gasto, fmt: (v) => dinAds(v), total: (ls) => somaAds(ls, 'gasto') },
   { chave: 'conversas', titulo: 'Resultados', valor: (l) => l.conversas, fmt: (v) => (v ? `${numero(v)}` : '—'), total: (ls) => somaAds(ls, 'conversas') },
   { chave: 'custo_conversa', titulo: 'Custo por resultado', valor: (l) => l.custo_conversa, fmt: (v) => dinAds(v), total: (ls) => { const c = somaAds(ls, 'conversas'); return c ? somaAds(ls, 'gasto') / c : null; } },
+  { chave: 'vendas_reais', titulo: 'Vendas reais', valor: (l) => l.vendas_reais, fmt: (v) => intAds(v), total: (ls) => somaAds(ls, 'vendas_reais') },
+  { chave: 'faturamento_real', titulo: 'Faturamento real', valor: (l) => l.faturamento_real, fmt: (v) => (v ? din(v) : '—'), total: (ls) => somaAds(ls, 'faturamento_real') },
+  { chave: 'custo_venda_real', titulo: 'Custo por venda', valor: (l) => l.custo_venda_real, fmt: (v) => dinAds(v), total: (ls) => { const n = somaAds(ls, 'vendas_reais'); return n ? (somaAds(ls, 'gasto') * (1 + 12.5 / 87.5)) / n : null; } },
+  { chave: 'retorno_real', titulo: 'Retorno real', valor: (l) => l.retorno_real, fmt: (v) => (v == null ? '—' : `${n2(v)}x`), total: (ls) => { const g = somaAds(ls, 'gasto'); return g ? somaAds(ls, 'faturamento_real') / (g * (1 + 12.5 / 87.5)) : null; } },
   { chave: 'compras', titulo: 'Compras (Meta)', valor: (l) => l.compras, fmt: (v) => intAds(v), total: (ls) => somaAds(ls, 'compras') },
   { chave: 'custo_compra', titulo: 'Custo por compra', valor: (l) => l.custo_compra, fmt: (v) => dinAds(v), total: (ls) => { const c = somaAds(ls, 'compras'); return c ? somaAds(ls, 'gasto') / c : null; } },
   { chave: 'impressoes', titulo: 'Impressões', valor: (l) => l.impressoes, fmt: (v) => intAds(v), total: (ls) => somaAds(ls, 'impressoes') },
@@ -1947,7 +1952,7 @@ function AbaAds({ senha, onErro }: { senha: string; onErro: (e: unknown) => void
           </div>
           <button className="wa-botao-sec" disabled={carregando} onClick={carregar}>{carregando ? 'Atualizando…' : 'Atualizar'}</button>
         </div>
-        <p className="dsp-nota">{desde === ate ? dataCurta(desde) : `${dataCurta(desde)} a ${dataCurta(ate)}`} · dados direto da conta de anúncios (só leitura). Resultado = conversas iniciadas no WhatsApp.</p>
+        <p className="dsp-nota">{desde === ate ? dataCurta(desde) : `${dataCurta(desde)} a ${dataCurta(ate)}`} · dados direto da conta de anúncios (só leitura). Resultado = conversas iniciadas no WhatsApp. Vendas reais = vendas confirmadas no painel de leads que clicaram naquele anúncio; custo por venda e retorno real já contam o imposto da Meta.</p>
 
         {erro && <div className="wa-prompt-msg erro">{erro}</div>}
         {!dados && !erro && <div className="wa-carregando">Carregando a conta de anúncios…</div>}
@@ -2009,7 +2014,11 @@ function AbaAds({ senha, onErro }: { senha: string; onErro: (e: unknown) => void
                         </td>
                         <td className="ads-esq"><span className={`ads-entrega ${cls}`}>{ent}</span></td>
                         {nivel !== 'anuncios' && <td>{orc ? `${din(orc)}/dia` : l.orcamento_total ? `${din(l.orcamento_total)} total` : nivel === 'campanhas' ? 'No conjunto' : '—'}</td>}
-                        {COLS_ADS.map((c) => <td key={c.chave}>{c.fmt(c.valor(l), l)}</td>)}
+                        {COLS_ADS.map((c) => {
+                          const v = c.valor(l);
+                          const cor = c.chave === 'retorno_real' && v != null ? (v >= 1 ? 'fin-pos' : 'fin-neg') : c.chave === 'vendas_reais' || c.chave === 'faturamento_real' ? 'ads-real' : '';
+                          return <td key={c.chave} className={cor}>{c.fmt(v, l)}</td>;
+                        })}
                       </tr>
                     );
                   })}
@@ -9802,6 +9811,7 @@ function Estilos() {
       .ads-entrega.ok::before { background: #31a24c; }
       .ads-entrega.erro::before { background: #e41e3f; }
       .ads-entrega.espera::before { background: #f7b928; }
+      .ads-tabela td.ads-real { font-weight: 600; }
       .ads-vazio { text-align: center !important; color: var(--wa-texto-2); padding: 24px !important; }
       .fin-tabela { min-width: 720px; font-variant-numeric: tabular-nums; }
       .fin-tabela td:nth-child(n+2), .fin-tabela th:nth-child(n+2) { text-align: right; white-space: nowrap; }
