@@ -61,6 +61,14 @@ async function api<T>(corpo: Record<string, unknown>): Promise<T> {
   return j as T;
 }
 
+/* ===== Pixel da Meta (instalado em app/inner/layout.tsx) ===== */
+function px(...args: unknown[]) {
+  try { (window as unknown as { fbq?: (...a: unknown[]) => void }).fbq?.(...args); } catch { /* pixel bloqueado */ }
+}
+function cookie(nome: string) {
+  try { return document.cookie.split('; ').find((c) => c.startsWith(nome + '='))?.split('=')[1] ?? ''; } catch { return ''; }
+}
+
 function lerHash(): Tela {
   // Link direto de serviço sem # (o WhatsApp da IA manda assim): ?servico=instagram-seguidores
   if (typeof window !== 'undefined' && !window.location.hash) {
@@ -146,7 +154,7 @@ export default function LojaInner() {
 
   useEffect(() => {
     setTela(lerHash());
-    const mudou = () => { setTela(lerHash()); setComprando(null); };
+    const mudou = () => { setTela(lerHash()); setComprando(null); px('track', 'PageView'); };
     window.addEventListener('hashchange', mudou);
     return () => window.removeEventListener('hashchange', mudou);
   }, []);
@@ -604,6 +612,7 @@ function PaginaRede({ rede, pacotes, onComprar, linkWhats }: {
   rede: Rede; pacotes: Pacote[] | null; onComprar: (p: Pacote) => void; linkWhats: (t: string) => string;
 }) {
   const info = REDES.find((r) => r.id === rede)!;
+  useEffect(() => { px('track', 'ViewContent', { content_category: rede, content_name: info.nome }); }, [rede, info.nome]);
   const lista = useMemo(() => (pacotes ?? []).filter((p) => p.rede === rede), [pacotes, rede]);
   const categorias = useMemo(() => {
     const out: string[] = [];
@@ -714,13 +723,17 @@ function Checkout({ pacote, onFechar, onTermos }: { pacote: Pacote; onFechar: ()
 
   const nome = pacote.quantidade ? `${numero(pacote.quantidade)} ${pacote.categoria.toLowerCase()}` : `${pacote.categoria}: ${pacote.descricao}`;
   const rede = REDES.find((r) => r.id === pacote.rede)!;
+  const dadosPixel = { value: pacote.preco, currency: 'BRL', content_type: 'product', content_ids: [String(pacote.id)], content_name: nome, content_category: pacote.rede };
+  useEffect(() => { px('track', 'InitiateCheckout', dadosPixel); }, [pacote.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function finalizar(e: React.FormEvent) {
     e.preventDefault();
     setEnviando(true);
     setErro('');
     try {
-      const r = await api<{ pedido: Pedido }>({ acao: 'pedido_criar', pacote_id: pacote.id, link, whatsapp: whats, email, comentarios: personalizado ? linhas : undefined });
+      const r = await api<{ pedido: Pedido }>({ acao: 'pedido_criar', pacote_id: pacote.id, link, whatsapp: whats, email, comentarios: personalizado ? linhas : undefined,
+        fbp: cookie('_fbp'), fbc: cookie('_fbc'), url: window.location.href });
+      px('track', 'AddPaymentInfo', dadosPixel);
       try { localStorage.setItem('inner_ultimo_whats', whats); } catch { /* sem storage */ }
       onFechar();
       irPara({ tipo: 'pedido', codigo: r.pedido.codigo });
@@ -820,6 +833,15 @@ function PaginaPedido({ codigo, linkWhats }: { codigo: string; linkWhats: (t: st
     const t = setInterval(() => { if (!document.hidden) carregar(); }, statusAtual === 'pago' ? 5000 : 8000);
     return () => clearInterval(t);
   }, [statusAtual, carregar]);
+
+  // Compra para o pixel: uma vez por pedido, só se o pagamento foi nas últimas 48h (mesmo event_id do servidor)
+  useEffect(() => {
+    if (!pedido || pedido.pagamento === 'teste' || !['pago', 'em_andamento', 'concluido'].includes(pedido.status)) return;
+    if (pedido.pago_em && Date.now() - new Date(pedido.pago_em).getTime() > 48 * 3600_000) return;
+    const chave = `inner_px_${pedido.codigo}`;
+    try { if (localStorage.getItem(chave)) return; localStorage.setItem(chave, '1'); } catch { /* sem storage */ }
+    px('track', 'Purchase', { value: pedido.valor, currency: 'BRL', content_type: 'product', content_name: pedido.descricao, content_category: pedido.rede, order_id: pedido.codigo }, { eventID: `compra_${pedido.codigo}` });
+  }, [pedido]);
 
   async function copiar(texto: string, qual: string) {
     try { await navigator.clipboard.writeText(texto); } catch { /* ignora */ }
