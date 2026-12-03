@@ -2036,7 +2036,12 @@ function AbaAds({ senha, onErro }: { senha: string; onErro: (e: unknown) => void
                 <table className="adm-tabela fin-tabela">
                   <thead><tr><th>Número</th><th>Campanhas</th><th>Valor usado</th><th>Com imposto</th><th>Conversas</th><th>Vendas</th><th>Conversão</th><th>Faturamento</th><th>Custo por venda</th><th>Retorno</th></tr></thead>
                   <tbody>
-                    {dados.por_numero.map((n) => (
+                    {[...dados.por_numero].sort((x, y) => {
+                      // Inner 1, Inner 2, ... em ordem; números fora do painel no fim
+                      const nx = x.numero_id ? Number(x.rotulo.match(/\d+/)?.[0] ?? 999) : 1000;
+                      const ny = y.numero_id ? Number(y.rotulo.match(/\d+/)?.[0] ?? 999) : 1000;
+                      return nx - ny || x.rotulo.localeCompare(y.rotulo);
+                    }).map((n) => (
                       <tr key={n.numero_id ?? n.rotulo}>
                         <td><b>{n.rotulo}</b></td><td>{n.campanhas}</td><td>{din(n.gasto)}</td><td>{din(n.gasto_com_imposto)}</td><td>{numero(n.conversas)}</td>
                         <td>{n.vendas ?? '—'}</td><td>{n.conversao != null ? pct(n.conversao) : '—'}</td><td>{n.faturamento != null ? din(n.faturamento) : '—'}</td>
