@@ -27,7 +27,7 @@ const ETAPAS = [
 type EtapaId = (typeof ETAPAS)[number]['id'];
 const etapaInfo = (id: string) => ETAPAS.find((e) => e.id === id) ?? ETAPAS[0];
 
-type Aba = 'conversas' | 'pipeline' | 'esteira' | 'contingencia' | 'comercial' | 'insights' | 'aprovar' | 'loja' | 'disparos' | 'financeiro' | 'prompt' | 'adm';
+type Aba = 'conversas' | 'pipeline' | 'esteira' | 'contingencia' | 'comercial' | 'insights' | 'aprovar' | 'loja' | 'disparos' | 'financeiro' | 'ads' | 'prompt' | 'adm';
 
 type Conversa = {
   tel: string;
@@ -289,6 +289,12 @@ const IconeNaoLida = () => (
   <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
     <path fill="currentColor" d="M20 8.2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h11.1a4.5 4.5 0 0 0-.1 1.8H4.6L11 10.4l3.9-2.8c.4.6.9 1.1 1.5 1.5L11 13 3.8 7.8V18H18V8.9c.7-.1 1.4-.3 2-.7z" />
     <circle cx="19" cy="5" r="3" fill="#25d366" />
+  </svg>
+);
+
+const IconeAds = () => (
+  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+    <path fill="currentColor" d="M3 10v4a1 1 0 0 0 1 1h2l4 4V5L6 9H4a1 1 0 0 0-1 1zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z" />
   </svg>
 );
 
@@ -1809,6 +1815,243 @@ function RepasseSexta({ senha, onErro }: { senha: string; onErro: (e: unknown) =
         </details>
       )}
     </section>
+  );
+}
+
+/* ===================== Ads: visão no estilo do Gerenciador de Anúncios (só leitura) ===================== */
+const ADS_URL = API.replace(/\/painel\/?$/, '/ads-gerenciador');
+type AdsMetricas = {
+  gasto: number; impressoes: number; alcance: number; frequencia: number; cliques: number; ctr: number; cpm: number;
+  conversas: number; custo_conversa: number | null; respostas: number; compras: number; valor_compras: number; custo_compra: number | null;
+};
+type AdsLinha = AdsMetricas & {
+  id: string; nome: string; status: string; entrega: string; orcamento_dia: number | null; orcamento_total: number | null;
+  campanha_id?: string; conjunto_id?: string; objetivo?: string; otimizacao?: string; miniatura?: string | null;
+  numero?: { id: string | null; rotulo: string | null; final: string } | null;
+};
+type AdsNumero = {
+  numero_id: string | null; rotulo: string; campanhas: number; gasto: number; gasto_com_imposto: number; conversas: number;
+  vendas: number | null; faturamento: number | null; conversao: number | null; roas: number | null; custo_venda: number | null;
+};
+type DadosAds = { desde: string; ate: string; campanhas: AdsLinha[]; conjuntos: AdsLinha[]; anuncios: AdsLinha[]; por_numero: AdsNumero[]; imposto_pct: number };
+type NivelAds = 'campanhas' | 'conjuntos' | 'anuncios';
+type ColAds = { chave: string; titulo: string; valor: (l: AdsLinha) => number | null; fmt: (v: number | null, l: AdsLinha) => string; total?: (ls: AdsLinha[]) => number | null };
+
+const ENTREGA_ADS: Record<string, [string, string]> = {
+  ACTIVE: ['Ativa', 'ok'], PAUSED: ['Desativada', 'off'], CAMPAIGN_PAUSED: ['Campanha desativada', 'off'], ADSET_PAUSED: ['Conjunto desativado', 'off'],
+  WITH_ISSUES: ['Com problemas', 'erro'], DISAPPROVED: ['Reprovado', 'erro'], PENDING_REVIEW: ['Em análise', 'espera'], IN_PROCESS: ['Em processamento', 'espera'],
+  PREAPPROVED: ['Pré aprovado', 'espera'], ARCHIVED: ['Arquivada', 'off'], DELETED: ['Excluída', 'off'], PENDING_BILLING_INFO: ['Pagamento pendente', 'erro'],
+};
+const somaAds = (ls: AdsLinha[], k: keyof AdsMetricas) => ls.reduce((s, l) => s + Number(l[k] ?? 0), 0);
+const n2 = (v: number | null, casas = 2) => (v == null || !Number.isFinite(v) ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas }));
+const dinAds = (v: number | null) => (v == null || !Number.isFinite(v) ? '—' : din(v));
+const intAds = (v: number | null) => (v == null || !v ? '—' : numero(v));
+
+const COLS_ADS: ColAds[] = [
+  { chave: 'gasto', titulo: 'Valor usado', valor: (l) => l.gasto, fmt: (v) => dinAds(v), total: (ls) => somaAds(ls, 'gasto') },
+  { chave: 'conversas', titulo: 'Resultados', valor: (l) => l.conversas, fmt: (v) => (v ? `${numero(v)}` : '—'), total: (ls) => somaAds(ls, 'conversas') },
+  { chave: 'custo_conversa', titulo: 'Custo por resultado', valor: (l) => l.custo_conversa, fmt: (v) => dinAds(v), total: (ls) => { const c = somaAds(ls, 'conversas'); return c ? somaAds(ls, 'gasto') / c : null; } },
+  { chave: 'compras', titulo: 'Compras (Meta)', valor: (l) => l.compras, fmt: (v) => intAds(v), total: (ls) => somaAds(ls, 'compras') },
+  { chave: 'custo_compra', titulo: 'Custo por compra', valor: (l) => l.custo_compra, fmt: (v) => dinAds(v), total: (ls) => { const c = somaAds(ls, 'compras'); return c ? somaAds(ls, 'gasto') / c : null; } },
+  { chave: 'impressoes', titulo: 'Impressões', valor: (l) => l.impressoes, fmt: (v) => intAds(v), total: (ls) => somaAds(ls, 'impressoes') },
+  { chave: 'alcance', titulo: 'Alcance', valor: (l) => l.alcance, fmt: (v) => intAds(v), total: () => null },
+  { chave: 'frequencia', titulo: 'Frequência', valor: (l) => l.frequencia || null, fmt: (v) => n2(v), total: () => null },
+  { chave: 'cpm', titulo: 'CPM', valor: (l) => l.cpm || null, fmt: (v) => dinAds(v), total: (ls) => { const i = somaAds(ls, 'impressoes'); return i ? (somaAds(ls, 'gasto') / i) * 1000 : null; } },
+  { chave: 'cliques', titulo: 'Cliques no link', valor: (l) => l.cliques, fmt: (v) => intAds(v), total: (ls) => somaAds(ls, 'cliques') },
+  { chave: 'ctr', titulo: 'CTR', valor: (l) => l.ctr || null, fmt: (v) => (v == null ? '—' : `${n2(v)}%`), total: (ls) => { const i = somaAds(ls, 'impressoes'); return i ? (somaAds(ls, 'cliques') / i) * 100 : null; } },
+];
+
+function periodoAds(p: string, hoje: string, outro: { de: string; ate: string }): [string, string] {
+  if (p === 'hoje') return [hoje, hoje];
+  if (p === 'ontem') { const o = somaDias(hoje, -1); return [o, o]; }
+  if (p === '7d') return [somaDias(hoje, -7), somaDias(hoje, -1)];
+  if (p === '30d') return [somaDias(hoje, -30), somaDias(hoje, -1)];
+  if (p === 'mes') return [`${hoje.slice(0, 8)}01`, hoje];
+  return [outro.de || hoje, outro.ate || hoje];
+}
+
+function AbaAds({ senha, onErro }: { senha: string; onErro: (e: unknown) => void }) {
+  const hoje = hojeLocal();
+  const [periodo, setPeriodo] = useState('hoje');
+  const [outro, setOutro] = useState({ de: somaDias(hoje, -7), ate: hoje });
+  const [nivel, setNivel] = useState<NivelAds>('campanhas');
+  const [dados, setDados] = useState<DadosAds | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState('');
+  const [busca, setBusca] = useState('');
+  const [soComEntrega, setSoComEntrega] = useState(true);
+  const [ordem, setOrdem] = useState<{ chave: string; desc: boolean }>({ chave: 'gasto', desc: true });
+  const [selCamp, setSelCamp] = useState<Set<string>>(new Set());
+  const [selConj, setSelConj] = useState<Set<string>>(new Set());
+  const [desde, ate] = periodoAds(periodo, hoje, outro);
+
+  const carregar = useCallback(async () => {
+    setCarregando(true); setErro('');
+    try { setDados(await chamar<DadosAds>(senha, { acao: 'gerenciador', desde, ate }, ADS_URL)); }
+    catch (e) { const err = e as Error & { status?: number }; if (err.status === 401) onErro(e); else setErro(err.message); }
+    finally { setCarregando(false); }
+  }, [senha, desde, ate, onErro]);
+  useEffect(() => { carregar(); }, [carregar]);
+
+  const linhasNivel = useMemo(() => {
+    if (!dados) return [] as AdsLinha[];
+    let ls = nivel === 'campanhas' ? dados.campanhas : nivel === 'conjuntos' ? dados.conjuntos : dados.anuncios;
+    if (nivel !== 'campanhas' && selCamp.size) ls = ls.filter((l) => selCamp.has(String(l.campanha_id)));
+    if (nivel === 'anuncios' && selConj.size) ls = ls.filter((l) => selConj.has(String(l.conjunto_id)));
+    if (soComEntrega) ls = ls.filter((l) => l.gasto > 0 || l.entrega === 'ACTIVE');
+    const q = busca.trim().toLowerCase();
+    if (q) ls = ls.filter((l) => l.nome.toLowerCase().includes(q));
+    const col = COLS_ADS.find((c) => c.chave === ordem.chave);
+    const val = (l: AdsLinha) => (ordem.chave === 'nome' ? 0 : col ? col.valor(l) ?? -1 : 0);
+    return [...ls].sort((a, b) => ordem.chave === 'nome'
+      ? (ordem.desc ? b.nome.localeCompare(a.nome) : a.nome.localeCompare(b.nome))
+      : (ordem.desc ? val(b) - val(a) : val(a) - val(b)));
+  }, [dados, nivel, selCamp, selConj, soComEntrega, busca, ordem]);
+
+  const nomeCamp = useMemo(() => new Map((dados?.campanhas ?? []).map((c) => [c.id, c.nome] as [string, string])), [dados]);
+  const nomeConj = useMemo(() => new Map((dados?.conjuntos ?? []).map((c) => [c.id, c.nome] as [string, string])), [dados]);
+  const orcConj = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const s of dados?.conjuntos ?? []) if (s.campanha_id && s.orcamento_dia && s.entrega === 'ACTIVE') m.set(s.campanha_id, (m.get(s.campanha_id) ?? 0) + s.orcamento_dia);
+    return m;
+  }, [dados]);
+
+  const tot = dados ? {
+    gasto: somaAds(dados.campanhas, 'gasto'), conversas: somaAds(dados.campanhas, 'conversas'), compras: somaAds(dados.campanhas, 'compras'),
+    vendas: dados.por_numero.reduce((s, n) => s + Number(n.vendas ?? 0), 0), fat: dados.por_numero.reduce((s, n) => s + Number(n.faturamento ?? 0), 0),
+  } : null;
+  const imposto = tot ? tot.gasto * (12.5 / 87.5) : 0;
+  const ativas = dados?.campanhas.filter((c) => c.entrega === 'ACTIVE').length ?? 0;
+
+  function alternar(set: Set<string>, id: string, fn: (s: Set<string>) => void) {
+    const n = new Set(set); if (n.has(id)) n.delete(id); else n.add(id); fn(n);
+  }
+  function ordenar(chave: string) { setOrdem((o) => ({ chave, desc: o.chave === chave ? !o.desc : chave !== 'nome' })); }
+  const seta = (chave: string) => (ordem.chave === chave ? (ordem.desc ? ' ▾' : ' ▴') : '');
+  const selecionados = nivel === 'campanhas' ? selCamp : nivel === 'conjuntos' ? selConj : new Set<string>();
+
+  return (
+    <div className="wa-prompt">
+      <div className="adm ads">
+        <div className="ads-barra">
+          <div className="ads-periodos">
+            {[['hoje', 'Hoje'], ['ontem', 'Ontem'], ['7d', 'Últimos 7 dias'], ['30d', 'Últimos 30 dias'], ['mes', 'Este mês'], ['outro', 'Personalizado']].map(([k, t]) => (
+              <button key={k} className={`wa-chip ${periodo === k ? 'ativo' : ''}`} onClick={() => setPeriodo(k)}>{t}</button>
+            ))}
+            {periodo === 'outro' && (
+              <span className="ads-datas">
+                <input type="date" value={outro.de} max={outro.ate} onChange={(e) => setOutro((o) => ({ ...o, de: e.target.value }))} />
+                <input type="date" value={outro.ate} min={outro.de} max={hoje} onChange={(e) => setOutro((o) => ({ ...o, ate: e.target.value }))} />
+              </span>
+            )}
+          </div>
+          <button className="wa-botao-sec" disabled={carregando} onClick={carregar}>{carregando ? 'Atualizando…' : 'Atualizar'}</button>
+        </div>
+        <p className="dsp-nota">{desde === ate ? dataCurta(desde) : `${dataCurta(desde)} a ${dataCurta(ate)}`} · dados direto da conta de anúncios (só leitura). Resultado = conversas iniciadas no WhatsApp.</p>
+
+        {erro && <div className="wa-prompt-msg erro">{erro}</div>}
+        {!dados && !erro && <div className="wa-carregando">Carregando a conta de anúncios…</div>}
+
+        {dados && tot && (
+          <>
+            <div className="adm-resumo fin-cards">
+              <div className="adm-card"><span>Valor usado</span><strong>{din(tot.gasto)}</strong><small>+ imposto Meta {din(imposto)} = {din(tot.gasto + imposto)} · {ativas} campanhas ativas</small></div>
+              <div className="adm-card"><span>Conversas iniciadas</span><strong>{numero(tot.conversas)}</strong><small>{tot.conversas ? `${din(tot.gasto / tot.conversas)} por conversa` : 'nenhuma'}</small></div>
+              <div className="adm-card"><span>Vendas reais (WhatsApp)</span><strong>{numero(tot.vendas)}</strong><small>{din(tot.fat)} · {tot.conversas ? `${pct(tot.vendas / tot.conversas)} das conversas` : ''}</small></div>
+              <div className="adm-card"><span>Retorno real</span><strong className={tot.fat >= tot.gasto + imposto ? 'fin-pos' : 'fin-neg'}>{tot.gasto ? `${n2(tot.fat / (tot.gasto + imposto))}x` : '—'}</strong><small>{tot.vendas ? `${din((tot.gasto + imposto) / tot.vendas)} de anúncio por venda` : 'faturamento ÷ anúncios com imposto'}</small></div>
+              <div className="adm-card"><span>Compras vistas pela Meta</span><strong>{numero(tot.compras)}</strong><small>eventos de compra que chegaram na Meta</small></div>
+            </div>
+
+            <div className="ads-niveis">
+              <button className={nivel === 'campanhas' ? 'ativo' : ''} onClick={() => setNivel('campanhas')}>Campanhas{selCamp.size ? <i>{selCamp.size} selecionada{selCamp.size > 1 ? 's' : ''}</i> : null}</button>
+              <button className={nivel === 'conjuntos' ? 'ativo' : ''} onClick={() => setNivel('conjuntos')}>Conjuntos de anúncios{selCamp.size ? <small> de {selCamp.size} campanha{selCamp.size > 1 ? 's' : ''}</small> : null}{selConj.size ? <i>{selConj.size}</i> : null}</button>
+              <button className={nivel === 'anuncios' ? 'ativo' : ''} onClick={() => setNivel('anuncios')}>Anúncios{selConj.size ? <small> de {selConj.size} conjunto{selConj.size > 1 ? 's' : ''}</small> : selCamp.size ? <small> de {selCamp.size} campanha{selCamp.size > 1 ? 's' : ''}</small> : null}</button>
+            </div>
+            <div className="ads-filtros">
+              <input className="ads-busca" placeholder="Pesquisar por nome" value={busca} onChange={(e) => setBusca(e.target.value)} />
+              <label className="ads-check"><input type="checkbox" checked={soComEntrega} onChange={(e) => setSoComEntrega(e.target.checked)} /> Só com veiculação no período</label>
+              {(selCamp.size > 0 || selConj.size > 0) && <button className="wa-link" onClick={() => { setSelCamp(new Set()); setSelConj(new Set()); }}>Limpar seleção</button>}
+            </div>
+
+            <div className="fin-tabela-rolagem">
+              <table className="adm-tabela ads-tabela">
+                <thead>
+                  <tr>
+                    {nivel !== 'anuncios' && <th className="ads-sel" />}
+                    <th className="ads-nome" onClick={() => ordenar('nome')}>{nivel === 'campanhas' ? 'Campanha' : nivel === 'conjuntos' ? 'Conjunto de anúncios' : 'Anúncio'}{seta('nome')}</th>
+                    <th className="ads-esq">Veiculação</th>
+                    {nivel !== 'anuncios' && <th>Orçamento</th>}
+                    {COLS_ADS.map((c) => <th key={c.chave} onClick={() => ordenar(c.chave)}>{c.titulo}{seta(c.chave)}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {linhasNivel.map((l) => {
+                    const [ent, cls] = ENTREGA_ADS[l.entrega] ?? [l.entrega, 'off'];
+                    const orc = l.orcamento_dia ?? (nivel === 'campanhas' ? orcConj.get(l.id) ?? null : null);
+                    return (
+                      <tr key={l.id} className={selecionados.has(l.id) ? 'sel' : ''}>
+                        {nivel !== 'anuncios' && (
+                          <td className="ads-sel"><input type="checkbox" checked={selecionados.has(l.id)} onChange={() => (nivel === 'campanhas' ? alternar(selCamp, l.id, setSelCamp) : alternar(selConj, l.id, setSelConj))} /></td>
+                        )}
+                        <td className="ads-nome">
+                          <span className={`ads-chave ${l.status === 'ACTIVE' ? 'on' : ''}`} title={l.status === 'ACTIVE' ? 'Ligada' : 'Desligada'} />
+                          {l.miniatura && <img className="ads-mini" src={l.miniatura} alt="" />}
+                          <span className="ads-nome-txt">
+                            <button className="wa-link" onClick={() => {
+                              if (nivel === 'campanhas') { setSelCamp(new Set([l.id])); setSelConj(new Set()); setNivel('conjuntos'); }
+                              else if (nivel === 'conjuntos') { setSelConj(new Set([l.id])); setNivel('anuncios'); }
+                            }}>{l.nome}</button>
+                            <small>
+                              {nivel === 'campanhas' ? (l.numero?.rotulo ? `${l.numero.rotulo} · ` : l.numero ? `final ${l.numero.final} (fora do painel) · ` : '') : ''}
+                              {nivel !== 'campanhas' ? `${nomeCamp.get(String(l.campanha_id)) ?? ''}${nivel === 'anuncios' && l.conjunto_id ? ` › ${nomeConj.get(String(l.conjunto_id)) ?? ''}` : ''}` : ''}
+                            </small>
+                          </span>
+                        </td>
+                        <td className="ads-esq"><span className={`ads-entrega ${cls}`}>{ent}</span></td>
+                        {nivel !== 'anuncios' && <td>{orc ? `${din(orc)}/dia` : l.orcamento_total ? `${din(l.orcamento_total)} total` : nivel === 'campanhas' ? 'No conjunto' : '—'}</td>}
+                        {COLS_ADS.map((c) => <td key={c.chave}>{c.fmt(c.valor(l), l)}</td>)}
+                      </tr>
+                    );
+                  })}
+                  {!linhasNivel.length && <tr><td colSpan={COLS_ADS.length + 4} className="ads-vazio">Nada com veiculação neste período.</td></tr>}
+                </tbody>
+                {linhasNivel.length > 0 && (
+                  <tfoot>
+                    <tr>
+                      {nivel !== 'anuncios' && <td />}
+                      <td className="ads-nome">Resultados de {linhasNivel.length} {nivel === 'campanhas' ? 'campanhas' : nivel === 'conjuntos' ? 'conjuntos' : 'anúncios'}</td>
+                      <td />
+                      {nivel !== 'anuncios' && <td />}
+                      {COLS_ADS.map((c) => <td key={c.chave}>{c.total ? c.fmt(c.total(linhasNivel), linhasNivel[0]) : ''}</td>)}
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+
+            <section className="adm-bloco">
+              <h3>Retorno real por número</h3>
+              <p className="dsp-nota">Soma das campanhas de cada número (pelo final do número no nome da campanha) cruzada com as vendas reais desse número no período. Custo com o imposto da Meta de {String(dados.imposto_pct).replace('.', ',')}% do depósito.</p>
+              <div className="fin-tabela-rolagem">
+                <table className="adm-tabela fin-tabela">
+                  <thead><tr><th>Número</th><th>Campanhas</th><th>Valor usado</th><th>Com imposto</th><th>Conversas</th><th>Vendas</th><th>Conversão</th><th>Faturamento</th><th>Custo por venda</th><th>Retorno</th></tr></thead>
+                  <tbody>
+                    {dados.por_numero.map((n) => (
+                      <tr key={n.numero_id ?? n.rotulo}>
+                        <td><b>{n.rotulo}</b></td><td>{n.campanhas}</td><td>{din(n.gasto)}</td><td>{din(n.gasto_com_imposto)}</td><td>{numero(n.conversas)}</td>
+                        <td>{n.vendas ?? '—'}</td><td>{n.conversao != null ? pct(n.conversao) : '—'}</td><td>{n.faturamento != null ? din(n.faturamento) : '—'}</td>
+                        <td>{dinAds(n.custo_venda)}</td>
+                        <td className={n.roas == null ? '' : n.roas >= 1 ? 'fin-pos' : 'fin-neg'}>{n.roas != null ? `${n2(n.roas)}x` : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -8485,6 +8728,10 @@ export default function PainelPage() {
         <IconeFin />
         <span>Financeiro</span>
       </button>
+      <button className={`wa-nav-botao ${aba === 'ads' ? 'ativo' : ''}`} onClick={() => setAba('ads')} title="Ads: campanhas, conjuntos e anúncios da Meta">
+        <IconeAds />
+        <span>Ads</span>
+      </button>
       <button className={`wa-nav-botao ${aba === 'prompt' ? 'ativo' : ''}`} onClick={() => setAba('prompt')} title="Estratégias: prompt, pacotes e follow up por número">
         <IconeEstrategia />
         <span>Estratégias</span>
@@ -9042,6 +9289,17 @@ export default function PainelPage() {
             </section>
           )}
 
+          {/* ===== Ads ===== */}
+          {aba === 'ads' && (
+            <section className="wa-secao-prompt">
+              <header className="wa-topo">
+                <div className="wa-topo-titulo">Ads</div>
+                <button className="wa-link so-celular" onClick={() => sair()}>Sair</button>
+              </header>
+              <AbaAds senha={senha} onErro={tratarErro} />
+            </section>
+          )}
+
           {/* ===== Adm ===== */}
           {aba === 'adm' && (
             <section className="wa-secao-prompt">
@@ -9506,6 +9764,40 @@ function Estilos() {
         .roi-form input, .roi-form select, .est-campo input, .est-campo select { font-size: 16px; }
       }
       .fin-tabela-rolagem { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
+      .ads-barra { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+      .ads-periodos { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+      .ads-datas { display: inline-flex; gap: 6px; }
+      .ads-datas input { padding: 5px 8px; border: 1px solid var(--wa-borda); border-radius: 8px; background: transparent; color: var(--wa-texto); }
+      .ads-niveis { display: flex; border-bottom: 1px solid var(--wa-borda); margin-top: 16px; overflow-x: auto; }
+      .ads-niveis button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 16px; font-weight: 600; color: var(--wa-texto-2); cursor: pointer; white-space: nowrap; font-size: 14px; }
+      .ads-niveis button.ativo { color: var(--wa-texto); border-bottom-color: #1877f2; }
+      .ads-niveis button i { font-style: normal; margin-left: 8px; font-size: 11px; background: #1877f2; color: #fff; border-radius: 10px; padding: 1px 7px; }
+      .ads-niveis button small { font-weight: 400; }
+      .ads-filtros { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+      .ads-busca { flex: 1; min-width: 180px; max-width: 320px; padding: 7px 10px; border: 1px solid var(--wa-borda); border-radius: 8px; background: transparent; color: var(--wa-texto); }
+      .ads-check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--wa-texto-2); }
+      .ads-tabela { min-width: 1350px; font-variant-numeric: tabular-nums; font-size: 13px; }
+      .ads-tabela th { cursor: pointer; user-select: none; white-space: nowrap; }
+      .ads-tabela td, .ads-tabela th { text-align: right; white-space: nowrap; }
+      .ads-tabela .ads-nome, .ads-tabela .ads-esq { text-align: left; }
+      .ads-tabela td.ads-nome { display: flex; align-items: center; gap: 8px; min-width: 300px; max-width: 420px; white-space: normal; }
+      .ads-tabela .ads-sel { width: 28px; text-align: center; }
+      .ads-tabela tr.sel td { background: rgba(24,119,242,.07); }
+      .ads-tabela tfoot td { font-weight: 700; }
+      .ads-nome-txt { display: flex; flex-direction: column; min-width: 0; }
+      .ads-nome-txt .wa-link { text-align: left; padding: 0; font-weight: 600; color: #1877f2; }
+      .ads-nome-txt small { color: var(--wa-texto-2); font-size: 11px; }
+      .ads-mini { width: 34px; height: 34px; border-radius: 4px; object-fit: cover; flex: none; }
+      .ads-chave { flex: none; width: 28px; height: 16px; border-radius: 8px; background: #bcc0c4; position: relative; }
+      .ads-chave::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: left .2s; }
+      .ads-chave.on { background: #1877f2; }
+      .ads-chave.on::after { left: 14px; }
+      .ads-entrega { display: inline-flex; align-items: center; gap: 6px; text-align: left; }
+      .ads-entrega::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #bcc0c4; }
+      .ads-entrega.ok::before { background: #31a24c; }
+      .ads-entrega.erro::before { background: #e41e3f; }
+      .ads-entrega.espera::before { background: #f7b928; }
+      .ads-vazio { text-align: center !important; color: var(--wa-texto-2); padding: 24px !important; }
       .fin-tabela { min-width: 720px; font-variant-numeric: tabular-nums; }
       .fin-tabela td:nth-child(n+2), .fin-tabela th:nth-child(n+2) { text-align: right; white-space: nowrap; }
       .fin-tabela td:nth-child(2) { position: relative; }
