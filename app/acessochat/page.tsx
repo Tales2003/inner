@@ -294,7 +294,7 @@ const IconeNaoLida = () => (
 
 const IconeAds = () => (
   <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-    <path fill="currentColor" d="M3 10v4a1 1 0 0 0 1 1h2l4 4V5L6 9H4a1 1 0 0 0-1 1zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z" />
+    <path fill="currentColor" d="M12 2a10 10 0 1 0 10 10h-2a8 8 0 1 1-8-8V2zm0 4a6 6 0 1 0 6 6h-2a4 4 0 1 1-4-4V6zm0 4a2 2 0 1 0 2 2h-2v-2zm7.6-6.6L18 2v2.6l-4.3 4.3 1.4 1.4L19.4 6H22l-1.4-1.4z" />
   </svg>
 );
 
@@ -8694,6 +8694,10 @@ export default function PainelPage() {
         <IconeComercial />
         <span>Comercial</span>
       </button>
+      <button className={`wa-nav-botao ${aba === 'ads' ? 'ativo' : ''}`} onClick={() => setAba('ads')} title="Ads: campanhas, conjuntos e anúncios da Meta">
+        <IconeAds />
+        <span>Ads</span>
+      </button>
       <button className={`wa-nav-botao ${aba === 'insights' ? 'ativo' : ''}`} onClick={() => setAba('insights')} title="Insights do comercial">
         <IconeInsights />
         <span>Insights</span>
@@ -8727,10 +8731,6 @@ export default function PainelPage() {
       <button className={`wa-nav-botao ${aba === 'financeiro' ? 'ativo' : ''}`} onClick={() => setAba('financeiro')} title="Financeiro">
         <IconeFin />
         <span>Financeiro</span>
-      </button>
-      <button className={`wa-nav-botao ${aba === 'ads' ? 'ativo' : ''}`} onClick={() => setAba('ads')} title="Ads: campanhas, conjuntos e anúncios da Meta">
-        <IconeAds />
-        <span>Ads</span>
       </button>
       <button className={`wa-nav-botao ${aba === 'prompt' ? 'ativo' : ''}`} onClick={() => setAba('prompt')} title="Estratégias: prompt, pacotes e follow up por número">
         <IconeEstrategia />
