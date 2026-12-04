@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Script from 'next/script';
 
-const PIXEL_META = '2235548147392291';
+const PIXEL_META = '1142632715225434';
 
 // Nome e ícone da aba para a loja da Inner (loja.innersocial.com.br e statuscontingencia.com/inner).
 // Substitui o "Status Contingência" que vem do layout principal do site.
