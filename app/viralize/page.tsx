@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Script from 'next/script';
 import { Inter } from 'next/font/google';
 import Video from './Video';
 
@@ -8,8 +7,7 @@ import Video from './Video';
 // Texto neutro de propósito: sem citar seguidores, curtidas ou engajamento (regra para anúncios na Meta).
 const inter = Inter({ subsets: ['latin'], weight: ['400', '500', '600', '700', '900'], display: 'swap' });
 
-const PIXEL_META = '1142632715225434';
-const LOJA = 'https://loja.innersocial.com.br/';
+const LOJA = '/viralize/turbinar';
 const INSTAGRAM = 'https://www.instagram.com/inner_solucoes/';
 const COR = '#F05209'; // laranja da Inner
 const LARG = 'min(20.9375rem, calc(100vw - 40px))';
@@ -85,12 +83,6 @@ export default function Viralize() {
         .vlz-trilho::-webkit-scrollbar { display: none; }
         html { scroll-behavior: smooth; }
       `}</style>
-      <Script id="pixel-meta" strategy="afterInteractive">{`
-!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}
-(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
-fbq('init','${PIXEL_META}');fbq('track','PageView');`}</Script>
 
       <main style={{ position: 'relative', paddingTop: 46 }}>
         <section style={{ position: 'relative', display: 'grid', justifyItems: 'center', width: LARG, margin: '0 auto', textAlign: 'center' }}>
