@@ -26,9 +26,8 @@ export const metadata: Metadata = {
 };
 
 const NUMEROS = [
-  { n: '+900', t: 'PEDIDOS ENTREGUES' },
-  { n: '+670', t: 'CLIENTES ATENDIDOS' },
-  { n: '+2.200', t: 'PESSOAS ATENDIDAS NO WHATSAPP' },
+  { n: '+59 MIL', t: 'PEDIDOS ENTREGUES' },
+  { n: '+11 MIL', t: 'CLIENTES DIFERENTES' },
 ];
 
 const brilho = (h: number | string) => ({
