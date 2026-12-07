@@ -28,7 +28,12 @@ export const metadata: Metadata = {
 const NUMEROS = [
   { n: '+59 MIL', t: 'PEDIDOS ENTREGUES' },
   { n: '+11 MIL', t: 'CLIENTES DIFERENTES' },
+  { n: '+157', t: 'FEEDBACKS PÚBLICOS REAIS' },
 ];
+
+// Comentários reais do Instagram da Inner: nome, @ e o texto exatamente como o cliente escreveu
+type Comentario = { nome: string; arroba: string; texto: string; verificado?: boolean };
+const COMENTARIOS: Comentario[] = [];
 
 const brilho = (h: number | string) => ({
   pointerEvents: 'none' as const, position: 'absolute' as const, left: '50%', transform: 'translateX(-50%)', zIndex: 0,
@@ -44,7 +49,7 @@ function BotaoBrilho({ href, children, alto = false }: { href: string; children:
   return (
     <div className="vlz-glow" style={{ position: 'relative', marginTop: 15, width: '100%', boxSizing: 'border-box', padding: 1, borderRadius: 999, background: 'linear-gradient(to bottom, #fff, #464646)' }}>
       <a href={href} style={{
-        display: 'block', width: '100%', boxSizing: 'border-box', padding: alto ? '20px 16px' : '16px 16px', lineHeight: 1, fontSize: 18,
+        display: 'block', width: '100%', boxSizing: 'border-box', padding: alto ? '20px 16px' : '16px 16px', lineHeight: 1, fontSize: alto ? 16 : 18,
         borderRadius: 999, fontWeight: 900, textAlign: 'center', color: '#fff', textDecoration: 'none',
         background: 'linear-gradient(to right, #46464620, #ffffff20, #46464620), #141414',
       }}>{children}</a>
@@ -56,8 +61,10 @@ export default function Viralize() {
   return (
     <div className={inter.className} style={{ background: '#000', color: '#fff', minHeight: '100vh', overflowX: 'hidden', position: 'relative' }}>
       <style>{`
-        @keyframes vlzGlow { 0%,100% { box-shadow: 0 0 0 rgba(255,255,255,0); } 50% { box-shadow: 0 0 22px rgba(255,255,255,.35); } }
-        .vlz-glow { animation: vlzGlow 2.4s ease-in-out infinite; }
+        @keyframes vlzGlow { 0%,100% { box-shadow: 0 0 10px 2px #ffffff26, 0 0 25px 5px #ffffff14; } 50% { box-shadow: 0 0 15px 4px #ffffff40, 0 0 40px 10px #ffffff1f; } }
+        .vlz-glow { animation: vlzGlow 3s ease-in-out infinite; }
+        .vlz-trilho { display: flex; gap: 33px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 0 20px 8px; scrollbar-width: none; }
+        .vlz-trilho::-webkit-scrollbar { display: none; }
         html { scroll-behavior: smooth; }
       `}</style>
       <Script id="pixel-meta" strategy="afterInteractive">{`
@@ -89,7 +96,7 @@ fbq('init','${PIXEL_META}');fbq('track','PageView');`}</Script>
           <p style={{ position: 'relative', color: 'rgba(255,255,255,.22)', fontSize: 14, margin: 0 }}>ASSISTA AO VÍDEO PARA CONTINUAR</p>
           <BotaoBrilho href={LOJA}>QUERO VIRALIZAR</BotaoBrilho>
           <a href="#comentarios" style={{ position: 'relative', display: 'block', marginTop: 18, width: '100%', boxSizing: 'border-box', padding: '12px 16px', lineHeight: 1, background: 'rgba(255,255,255,.03)', borderRadius: 999, color: 'rgba(255,255,255,.3)', fontSize: 14, border: '1px solid rgba(255,255,255,.1)', textDecoration: 'none' }}>
-            SERÁ QUE FUNCIONA MESMO?
+            SERA QUE FUNCIONA MESMO?
           </a>
         </section>
 
@@ -113,6 +120,28 @@ fbq('init','${PIXEL_META}');fbq('track','PageView');`}</Script>
             <p style={{ margin: '20px auto 0', textAlign: 'center', color: 'rgba(118,118,118,.8)', fontSize: 14, maxWidth: '40ch', padding: '0 20px' }}>
               Não acredite só em palavras. Veja o que os nossos clientes dizem no Instagram.
             </p>
+            {COMENTARIOS.length > 0 && (
+              <div className="vlz-trilho" style={{ marginTop: 35 }}>
+                {COMENTARIOS.map((c) => (
+                  <div key={c.arroba + c.texto.slice(0, 10)} style={{ flex: '0 0 auto', width: 'min(21rem, 80vw)', minHeight: 136, boxSizing: 'border-box', scrollSnapAlign: 'center', borderRadius: 15, background: '#171717', border: '1px solid rgba(255,255,255,.05)', padding: '22px 23px 18px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+                        <span aria-hidden style={{ flex: '0 0 auto', width: 34, height: 34, borderRadius: '50%', marginRight: 10, display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 14, color: '#fff', background: `linear-gradient(135deg, ${COR}, #7b2ff7)` }}>{c.nome.trim().charAt(0).toUpperCase()}</span>
+                        <div style={{ minWidth: 0 }}>
+                          <p style={{ margin: 0, fontWeight: 700, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {c.arroba.replace(/^@/, '')}
+                            {c.verificado && <svg width="12" height="12" viewBox="0 0 24 24" style={{ marginLeft: 5, verticalAlign: 'middle' }} aria-label="Verificado"><path fill="#3897f0" d="m12 1 2.6 2.1 3.3-.4.9 3.2 3 1.5-1 3.1 1 3.1-3 1.5-.9 3.2-3.3-.4L12 23l-2.6-2.1-3.3.4-.9-3.2-3-1.5 1-3.1-1-3.1 3-1.5.9-3.2 3.3.4z" /><path d="m7.5 12 3 3 6-6" stroke="#fff" strokeWidth="2" fill="none" /></svg>}
+                          </p>
+                          <p style={{ margin: 0, fontSize: 11, color: 'rgba(255,255,255,.45)' }}>{c.nome}</p>
+                        </div>
+                      </div>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="#ff3040" aria-label="Curtido"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.2 0 3.7 1.3 5.2 3 1.5-1.7 3-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z" /></svg>
+                    </div>
+                    <p style={{ margin: '10px 0 0', fontSize: 12, lineHeight: 1.45 }}>{c.texto}</p>
+                  </div>
+                ))}
+              </div>
+            )}
             <div style={{ width: LARG, margin: '40px auto 0' }}>
               <a href={INSTAGRAM} target="_blank" rel="noopener noreferrer" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, width: '100%', boxSizing: 'border-box', padding: '13px 16px', lineHeight: 1, background: 'rgba(70,70,70,.2)', borderRadius: 999, color: 'rgba(255,255,255,.3)', fontSize: 14, border: '1px solid rgba(255,255,255,.18)', textDecoration: 'none' }}>
                 VER COMENTÁRIOS NO INSTAGRAM
