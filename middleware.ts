@@ -20,6 +20,11 @@ export function middleware(req: NextRequest) {
   const url = req.nextUrl.clone();
   const caminho = url.pathname;
 
+  // Página de anúncio: innersocial.com.br/viralize abre a própria página (não vai para a loja)
+  if ((DOMINIOS_PARA_LOJA.includes(host) || DOMINIOS_LOJA.includes(host)) && (caminho === '/viralize' || caminho === '/viralize/')) {
+    return NextResponse.next();
+  }
+
   if (DOMINIOS_PARA_LOJA.includes(host)) {
     return NextResponse.redirect(new URL(caminho + url.search, `https://${DOMINIO_LOJA}`), 308);
   }
