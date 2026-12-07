@@ -84,7 +84,7 @@ fbq('init','${PIXEL_META}');fbq('track','PageView');`}</Script>
             COMO FAZER PARA SEU POST <span style={{ display: 'block', color: COR }}>SER ENTREGUE</span> PARA MILHARES DE<span style={{ display: 'block', color: COR }}> PESSOAS?</span>
           </h1>
           <p style={{ position: 'relative', margin: '20px 0 31px', fontSize: 14, fontWeight: 500, color: '#767676', lineHeight: 1.1 }}>
-            Impulsionamos as suas publicações para que elas cheguem em muito mais pessoas, com pagamento por Pix e acompanhamento em tempo real
+            Utilizamos inteligência artificial para fazer seus vídeos alcançarem milhares de pessoas
           </p>
           <p style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 10, width: '100%', boxSizing: 'border-box', padding: '11px 16px', margin: 0, background: '#141414', borderRadius: 999, color: 'rgba(255,255,255,.52)', fontWeight: 500, fontSize: 14, border: '1px solid rgba(255,255,255,.15)' }}>
             <Seta />ASSISTA O VÍDEO ABAIXO<Seta />
