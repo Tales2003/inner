@@ -3675,6 +3675,8 @@ function AbaInsights({ senha, onErro }: { senha: string; onErro: (e: unknown) =>
 /* ===== Aba Loja (inner.kitek.com.br) ===== */
 
 const LOJA_URL = API.replace(/\/painel\/?$/, '/loja');
+const FORN_IDS_URL = API.replace(/\/painel\/?$/, '/fornecedor-ids');
+type IdsForn = Record<string, { interno: number; status: string; fornecedor: string[] }>;
 const PRIORIDADE_URL = API.replace(/\/painel\/?$/, '/prioridade');
 
 // Chat prioridade: a IA marcou que algo parece errado ou faltando. A equipe resolve com um dos 3 botões.
@@ -3858,11 +3860,14 @@ function LojaPedidos({ senha, onErro }: { senha: string; onErro: (e: unknown) =>
   const [dados, setDados] = useState<{ pedidos: PedidoLoja[]; contagem: Record<string, number>; faturado: number } | null>(null);
   const [ocupado, setOcupado] = useState<number | null>(null);
   const [erro, setErro] = useState('');
+  const [idsForn, setIdsForn] = useState<IdsForn>({});
 
   const carregar = useCallback(async () => {
     try {
       const r = await chamar<{ pedidos: PedidoLoja[]; contagem: Record<string, number>; faturado: number }>(senha, { acao: 'admin_pedidos' }, LOJA_URL);
       setDados({ ...r, pedidos: r.pedidos.map((p) => ({ ...p, valor: Number(p.valor) })) });
+      // ID do pedido no fornecedor, para pesquisar no painel dele
+      chamar<{ ids: IdsForn }>(senha, { loja_ids: r.pedidos.map((p) => p.id) }, FORN_IDS_URL).then((x) => setIdsForn(x.ids)).catch(() => {});
     } catch (e) {
       const err = e as Error & { status?: number };
       if (err.status === 401) onErro(e); else setErro(err.message);
@@ -3893,6 +3898,7 @@ function LojaPedidos({ senha, onErro }: { senha: string; onErro: (e: unknown) =>
   const termo = busca.trim().toLowerCase();
   const soDigitos = termo.replace(/\D/g, '');
   const achou = (p: PedidoLoja) => p.codigo.toLowerCase().includes(termo.replace(/^#/, ''))
+    || (soDigitos.length >= 3 && (idsForn[String(p.id)]?.fornecedor ?? []).some((f) => f.includes(soDigitos)))
     || (soDigitos.length >= 4 && String(p.whatsapp ?? '').includes(soDigitos))
     || (termo.length >= 4 && String(p.link ?? '').toLowerCase().includes(termo));
   const lista = termo
@@ -3920,7 +3926,7 @@ function LojaPedidos({ senha, onErro }: { senha: string; onErro: (e: unknown) =>
         <button className={`wa-chip ${filtro === 'todos' ? 'ativo' : ''}`} onClick={() => setFiltro('todos')}>Todos</button>
       </div>
       <div className="loja-busca">
-        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pelo código do pedido (IN...), WhatsApp ou link" aria-label="Buscar pedido da loja" />
+        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pelo código do pedido (IN...), ID no fornecedor, WhatsApp ou link" aria-label="Buscar pedido da loja" />
         {busca && <button className="wa-link" onClick={() => setBusca('')}>Limpar</button>}
       </div>
       {!lista.length ? (
@@ -3947,6 +3953,13 @@ function LojaPedidos({ senha, onErro }: { senha: string; onErro: (e: unknown) =>
                   {p.email && <span>E-mail: {p.email}</span>}
                   <span>{p.pagamento === 'teste' ? 'Pedido de teste (sem pagamento)' : p.pagamento === 'mercadopago' || p.pagamento === 'pushinpay' ? 'Pix automático' : 'Pix manual'} · {quando(p.criado_em)}</span>
                   {p.obs && <span>Obs.: {p.obs}</span>}
+                  {idsForn[String(p.id)] && (
+                    <span>Fornecedor: {idsForn[String(p.id)].fornecedor.length
+                      ? idsForn[String(p.id)].fornecedor.map((f) => (
+                        <button key={f} className="wa-link" title="Copiar ID do pedido no fornecedor" onClick={() => { try { navigator.clipboard.writeText(f); } catch { /* ignora */ } }}><b>#{f}</b></button>
+                      ))
+                      : <b>ainda não enviado</b>} <small>(pedido interno #{idsForn[String(p.id)].interno})</small></span>
+                  )}
                 </div>
                 <div className="loja-acoes">
                   {prox && <button className="wa-botao-pri" disabled={ocupado === p.id} onClick={() => mudar(p, prox.status)}>{prox.rotulo}</button>}
@@ -5153,6 +5166,12 @@ type PedidoForn = {
 };
 type RegraAuto = { regra: string; ok: boolean; detalhe: string };
 type AutoResultado = { em: string; resultado: string; regras: RegraAuto[]; custo: number | null; simulado?: boolean };
+// Só falta o link certo (comprovante e o resto ok): espera o cliente, fica na aba Esperando link e não em Para aprovar
+function soFaltaLink(p: PedidoForn) {
+  if (p.status !== 'aguardando') return false;
+  const falhas = (p.auto?.regras ?? []).filter((r) => !r.ok);
+  return falhas.length > 0 && falhas.every((r) => /^Link válido/i.test(r.regra));
+}
 type ComprovanteLido = {
   lido: boolean; erro?: string; url?: string; tipo?: string; valor?: number | null; data?: string | null; hora?: string | null;
   recebedor_nome?: string | null; recebedor_documento?: string | null; instituicao?: string | null; id_transacao?: string | null;
@@ -5549,7 +5568,8 @@ function AbaAprovar({ senha, onErro, onAbrirConversa, onContagem }: {
       const r = await chamar<ListaForn>(senha, { acao: 'lista' }, FORNECEDOR_URL);
       setDados(r);
       setErro('');
-      onContagem(r.contagem.aguardando ?? 0);
+      onContagem((r.contagem.aguardando ?? 0) - r.pedidos.filter(soFaltaLink).length);
+      setNTravados(r.pedidos.filter(soFaltaLink).length);
     } catch (e) {
       const err = e as Error & { status?: number };
       if (err.status === 401) onErro(e); else setErro(err.message);
@@ -5594,11 +5614,12 @@ function AbaAprovar({ senha, onErro, onAbrirConversa, onContagem }: {
   if (!dados) return <div className="wa-prompt"><div className="adm">{erro ? <div className="wa-prompt-msg erro">{erro}</div> : <div className="wa-carregando">Carregando…</div>}</div></div>;
 
   const c = dados.contagem;
-  const nAprovar = (c.aguardando ?? 0) + (c.erro ?? 0) + (c.parcial ?? 0);
+  const nSoLink = dados.pedidos.filter(soFaltaLink).length;
+  const nAprovar = (c.aguardando ?? 0) + (c.erro ?? 0) + (c.parcial ?? 0) - nSoLink;
   const nEnviados = (c.enviado ?? 0) + (c.enviando ?? 0);
   const lista = dados.pedidos.filter((p) =>
     filtro === 'todos' ? true
-      : filtro === 'aprovar' ? ['aguardando', 'erro', 'parcial'].includes(p.status)
+      : filtro === 'aprovar' ? ['aguardando', 'erro', 'parcial'].includes(p.status) && !soFaltaLink(p)
       : filtro === 'enviados' ? ['enviado', 'enviando'].includes(p.status)
       : p.status === filtro);
   const nomeServico = new Map((servicos ?? []).map((s) => [s.id, s]));
@@ -6740,16 +6761,111 @@ function TabelaPacotesLucro({ pacotes }: { pacotes: PacoteMargem[] }) {
 }
 
 function AbaEstrategias({ senha, onErro }: { senha: string; onErro: (e: unknown) => void }) {
-  const [parte, setParte] = useState<'numeros' | 'pacotes' | 'prompt'>('numeros');
+  const [parte, setParte] = useState<'numeros' | 'pacotes' | 'prompt' | 'ativos'>('numeros');
   return (
     <>
       <div className="est-abas">
         <button className={`wa-chip ${parte === 'numeros' ? 'ativo' : ''}`} onClick={() => setParte('numeros')}>Por número</button>
         <button className={`wa-chip ${parte === 'pacotes' ? 'ativo' : ''}`} onClick={() => setParte('pacotes')}>Pacotes</button>
         <button className={`wa-chip ${parte === 'prompt' ? 'ativo' : ''}`} onClick={() => setParte('prompt')}>Prompt geral</button>
+        <button className={`wa-chip ${parte === 'ativos' ? 'ativo' : ''}`} onClick={() => setParte('ativos')}>Números ativos</button>
       </div>
-      {parte === 'prompt' ? <AbaPrompt senha={senha} onErro={onErro} /> : <EstrategiaDados senha={senha} onErro={onErro} parte={parte} />}
+      {parte === 'prompt' ? <AbaPrompt senha={senha} onErro={onErro} />
+        : parte === 'ativos' ? <NumerosAtivos senha={senha} onErro={onErro} />
+        : <EstrategiaDados senha={senha} onErro={onErro} parte={parte} />}
     </>
+  );
+}
+
+/* Relatório dos números: situação na Meta, se está ligado no painel e há quanto tempo está no ar */
+const NUMEROS_STATUS_URL = API.replace(/\/painel\/?$/, '/numeros-status');
+type NumeroStatus = {
+  rotulo: string; telefone: string; phone_number_id: string; waba_id: string; ativo_painel: boolean; adicionado_em: string | null;
+  meta_status: string | null; meta_status_desde: string | null; meta_erro: string | null; qualidade: string | null; nome: string | null;
+  nome_status: string | null; limite: string | null; pagamento_pendente: boolean; primeira_msg: string | null; ultima_recebida: string | null;
+  msgs_24h: number; contatos_24h: number; contatos_total: number;
+};
+function duracao(de: string | null, ate: string | null) {
+  if (!de) return '–';
+  const ms = (ate ? new Date(ate).getTime() : Date.now()) - new Date(de).getTime();
+  if (ms < 0) return '–';
+  const dias = Math.floor(ms / 86400_000);
+  const horas = Math.floor((ms % 86400_000) / 3600_000);
+  return dias ? `${dias} ${dias === 1 ? 'dia' : 'dias'}${horas ? ` e ${horas} h` : ''}` : `${horas} h`;
+}
+const dataNum = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '–');
+const NOME_LIMITE: Record<string, string> = { TIER_250: '250/dia', TIER_1K: '1 mil/dia', TIER_2K: '2 mil/dia', TIER_10K: '10 mil/dia', TIER_100K: '100 mil/dia', TIER_UNLIMITED: 'sem limite' };
+function NumerosAtivos({ senha, onErro }: { senha: string; onErro: (e: unknown) => void }) {
+  const [dados, setDados] = useState<{ lista: NumeroStatus[]; em: string } | null>(null);
+  const [erro, setErro] = useState('');
+  const [carregando, setCarregando] = useState(false);
+  const carregar = useCallback(async () => {
+    setCarregando(true);
+    try { setDados(await chamar<{ lista: NumeroStatus[]; em: string }>(senha, {}, NUMEROS_STATUS_URL)); setErro(''); }
+    catch (e) { const err = e as Error & { status?: number }; if (err.status === 401) onErro(e); else setErro(err.message); }
+    finally { setCarregando(false); }
+  }, [senha, onErro]);
+  useEffect(() => { carregar(); }, [carregar]);
+  const situacao = (n: NumeroStatus) => {
+    if (n.meta_erro) return { txt: 'Sem leitura', cor: '#b7791f', det: n.meta_erro };
+    if (n.meta_status === 'BANNED') return { txt: 'Caiu', cor: '#c53030', det: n.meta_status_desde ? `desde ${dataNum(n.meta_status_desde)}` : '' };
+    if (n.meta_status === 'CONNECTED') return n.ativo_painel ? { txt: 'Ativo', cor: '#2f855a', det: '' } : { txt: 'Conectado, IA desligada', cor: '#b7791f', det: '' };
+    return { txt: n.meta_status ?? 'Desconhecido', cor: '#b7791f', det: '' };
+  };
+  const lista = dados?.lista ?? [];
+  const nAtivos = lista.filter((n) => n.meta_status === 'CONNECTED' && n.ativo_painel).length;
+  const nCaiu = lista.filter((n) => n.meta_status === 'BANNED').length;
+  return (
+    <div className="wa-prompt">
+      <div className="adm">
+        <div className="adm-topo">
+          <div>
+            <h2>Números ativos</h2>
+            <p>Todos os números que já passaram pelo painel, com a situação na Meta agora. Quando um número cai, ele aparece aqui como Caiu, com a data.</p>
+          </div>
+          <button className="wa-link" disabled={carregando} onClick={carregar}>{carregando ? 'Atualizando…' : 'Atualizar'}</button>
+        </div>
+        {erro && <div className="wa-prompt-msg erro">{erro}</div>}
+        {!dados ? <div className="wa-carregando">Consultando a Meta…</div> : (
+          <>
+            <div className="adm-grade">
+              <div><span>Ativos</span><b>{nAtivos}</b></div>
+              <div><span>Caíram</span><b>{nCaiu}</b></div>
+              <div><span>Leads hoje (24 h)</span><b>{lista.reduce((t, n) => t + n.contatos_24h, 0)}</b></div>
+            </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table className="adm-tabela">
+                <thead>
+                  <tr><th>Número</th><th>Telefone</th><th>Situação</th><th>Nome no WhatsApp</th><th>No ar desde</th><th>Tempo conectado</th><th>Última mensagem</th><th>Contatos 24 h</th><th>Contatos total</th><th>Limite</th></tr>
+                </thead>
+                <tbody>
+                  {lista.map((n) => {
+                    const s = situacao(n);
+                    const caiu = n.meta_status === 'BANNED';
+                    const inicio = n.primeira_msg ?? n.adicionado_em;
+                    return (
+                      <tr key={n.phone_number_id} className={caiu ? 'roi-inativo' : ''}>
+                        <td><b>{n.rotulo}</b></td>
+                        <td>{n.telefone}</td>
+                        <td><b style={{ color: s.cor }}>{s.txt}</b>{s.det && <small> {s.det}</small>}{n.pagamento_pendente && !caiu && <small style={{ display: 'block', color: '#b7791f' }}>pagamento pendente na Meta</small>}</td>
+                        <td>{n.nome ?? '–'}{n.nome_status && n.nome_status !== 'APPROVED' && <small style={{ display: 'block' }}>{n.nome_status === 'DECLINED' ? 'nome recusado' : 'nome não aprovado'}</small>}</td>
+                        <td>{dataNum(inicio)}</td>
+                        <td>{duracao(inicio, caiu ? (n.meta_status_desde ?? n.ultima_recebida) : null)}</td>
+                        <td>{n.ultima_recebida ? quando(n.ultima_recebida) : '–'}</td>
+                        <td>{n.contatos_24h}</td>
+                        <td>{n.contatos_total}</td>
+                        <td>{n.limite ? NOME_LIMITE[n.limite] ?? n.limite : '–'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="dsp-nota">Consultado na Meta em {quando(dados.em)}. “No ar desde” é a primeira mensagem no painel. A data de queda é registrada quando o painel percebe a mudança; para o Inner 6 e o Inner 7 foi usada a última mensagem recebida.</p>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -7880,7 +7996,7 @@ function FichaCliente({ senha, tel }: { senha: string; tel: string }) {
 type Travado = { id: number; tel: string; nome: string | null; codigo: string | null; pacote: string | null; link: string | null; criado_em: string; motivo: string; loja: boolean; correcoes: number };
 function PedidosTravados({ senha, onErro, onAbrirConversa, onContagem }: { senha: string; onErro: (e: unknown) => void; onAbrirConversa: (tel: string) => void; onContagem?: (n: number) => void }) {
   const papel = usePapel();
-  const [horas, setHoras] = useState(2);
+  const [horas, setHoras] = useState(0);
   const [lista, setLista] = useState<Travado[] | null>(null);
   const [cobrados, setCobrados] = useState<Record<number, string>>({});
   const [ocupado, setOcupado] = useState<number | null>(null);
@@ -7909,10 +8025,10 @@ function PedidosTravados({ senha, onErro, onAbrirConversa, onContagem }: { senha
   return (
     <>
       <div className="mel-filtros">
-        {[1, 2, 6, 24].map((h) => <button key={h} className={`wa-chip ${horas === h ? 'ativo' : ''}`} onClick={() => setHoras(h)}>Há mais de {h} h</button>)}
+        {[0, 1, 2, 6, 24].map((h) => <button key={h} className={`wa-chip ${horas === h ? 'ativo' : ''}`} onClick={() => setHoras(h)}>{h ? `Há mais de ${h} h` : 'Todos'}</button>)}
         <button className="wa-link" onClick={carregar}>Atualizar</button>
       </div>
-      <p className="dsp-nota">Pedidos pagos que não saíram porque o link está errado ou faltando, e o cliente ainda não corrigiu. “Cobrar” manda uma mensagem pelo WhatsApp com o caminho para corrigir.</p>
+      <p className="dsp-nota">Pedidos pagos que só esperam o cliente mandar o link certo. Não precisa aprovar nem recusar: a IA já pediu o link e, quando o cliente mandar, o pedido é conferido e sai sozinho. “Cobrar” manda um lembrete pelo WhatsApp.</p>
       {!lista ? <div className="wa-carregando">Carregando…</div> : !lista.length ? <div className="mel-vazio">Nenhum pedido travado por link. 🎉</div> : lista.map((p) => (
         <div key={p.id} className="repo-cartao aberta">
           <div className="repo-topo">
