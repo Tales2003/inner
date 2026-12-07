@@ -55,7 +55,7 @@ function Botao({ href, children, claro = false }: { href: string; children: Reac
       href={href}
       style={{
         display: 'block', width: '100%', maxWidth: 440, margin: '0 auto', boxSizing: 'border-box', textAlign: 'center',
-        padding: '20px 24px', borderRadius: 999, fontWeight: 800, fontSize: 18, letterSpacing: 0.3, textDecoration: 'none',
+        padding: '20px 16px', borderRadius: 999, fontWeight: 800, fontSize: 'clamp(15px, 4.4vw, 18px)', whiteSpace: 'nowrap', letterSpacing: 0.3, textDecoration: 'none',
         background: claro ? 'transparent' : CREME, color: claro ? CREME : MARROM,
         border: claro ? `2px solid ${CREME}` : 'none', boxShadow: claro ? 'none' : '0 10px 30px rgba(0,0,0,.18)',
       }}
