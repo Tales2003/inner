@@ -32,8 +32,26 @@ const NUMEROS = [
 ];
 
 // Comentários reais do Instagram da Inner: nome, @ e o texto exatamente como o cliente escreveu
-type Comentario = { nome: string; arroba: string; texto: string; verificado?: boolean };
-const COMENTARIOS: Comentario[] = [];
+// (copiados dos prints do Instagram @inner_solucoes enviados pelo Tales em 07/12)
+type Comentario = { nome?: string; arroba: string; texto: string; verificado?: boolean };
+const COMENTARIOS: Comentario[] = [
+  { arroba: '_ariamakeup', texto: 'Atendimento super rápido, valor super em conta. Recomendo muito! 👏' },
+  { arroba: 'joaomoraesluz', texto: 'Excelente atendimento, recomendo, podem confiar.' },
+  { arroba: '__erlandia7', verificado: true, texto: 'Excelente recomendo 😍 vou indicar pra minha amigas 👯‍♀️' },
+  { arroba: 'paulinho_marcks_cesar', texto: 'Fiz meu pedido ... 👏👏👏 é super rápido e seguro.. tá de parabéns 👏👏😍😍😍' },
+  { arroba: 'isa_shoes_185', texto: 'Super indico,super atencioso..ajuda muito nas vendas..' },
+  { arroba: 'eupereirathai', texto: 'Indico muito, muito atencioso e gentil, obrigada ❤️' },
+  { arroba: 'obohrer', texto: 'Recomendo, podem irem sem medo, top.' },
+  { arroba: 'asantissimatrindade', texto: 'Recomendo. Excelente e confio. Sou cliente fiel' },
+  { arroba: 'tata_assessoria', texto: 'Confesso q fiquei com medo  mais ele é super atencioso👏👏👏' },
+  { arroba: 'alexlimeiira', texto: 'Muito bom o atendimento recomendo a todos 💯' },
+  { arroba: 'psicopjessica_neves', texto: 'Super indico, é real meus números subiram gratidão ❤️👏' },
+  { arroba: 'jcarlossound', texto: 'Top das galáxias, melhor do Brasil' },
+  { arroba: 'maeleiadeoya.oficial', texto: 'Super indico, muito simpático! Obrigada' },
+  { arroba: 'rafaela_fernanda_06', texto: 'Parabéns amei super recomendo 👏👏' },
+  { arroba: 'mariojs1996', texto: 'Muito top pode confiar 👏👏👏' },
+  { arroba: 'tomassousa990', texto: 'Muito atencioso . Super indico 👏👏top' },
+];
 
 const brilho = (h: number | string) => ({
   pointerEvents: 'none' as const, position: 'absolute' as const, left: '50%', transform: 'translateX(-50%)', zIndex: 0,
@@ -126,13 +144,13 @@ fbq('init','${PIXEL_META}');fbq('track','PageView');`}</Script>
                   <div key={c.arroba + c.texto.slice(0, 10)} style={{ flex: '0 0 auto', width: 'min(21rem, 80vw)', minHeight: 136, boxSizing: 'border-box', scrollSnapAlign: 'center', borderRadius: 15, background: '#171717', border: '1px solid rgba(255,255,255,.05)', padding: '22px 23px 18px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                       <div style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
-                        <span aria-hidden style={{ flex: '0 0 auto', width: 34, height: 34, borderRadius: '50%', marginRight: 10, display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 14, color: '#fff', background: `linear-gradient(135deg, ${COR}, #7b2ff7)` }}>{c.nome.trim().charAt(0).toUpperCase()}</span>
+                        <span aria-hidden style={{ flex: '0 0 auto', width: 34, height: 34, borderRadius: '50%', marginRight: 10, display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 14, color: '#fff', background: `linear-gradient(135deg, ${COR}, #7b2ff7)` }}>{c.arroba.replace(/[^a-z0-9]/gi, '').charAt(0).toUpperCase()}</span>
                         <div style={{ minWidth: 0 }}>
                           <p style={{ margin: 0, fontWeight: 700, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {c.arroba.replace(/^@/, '')}
                             {c.verificado && <svg width="12" height="12" viewBox="0 0 24 24" style={{ marginLeft: 5, verticalAlign: 'middle' }} aria-label="Verificado"><path fill="#3897f0" d="m12 1 2.6 2.1 3.3-.4.9 3.2 3 1.5-1 3.1 1 3.1-3 1.5-.9 3.2-3.3-.4L12 23l-2.6-2.1-3.3.4-.9-3.2-3-1.5 1-3.1-1-3.1 3-1.5.9-3.2 3.3.4z" /><path d="m7.5 12 3 3 6-6" stroke="#fff" strokeWidth="2" fill="none" /></svg>}
                           </p>
-                          <p style={{ margin: 0, fontSize: 11, color: 'rgba(255,255,255,.45)' }}>{c.nome}</p>
+                          {c.nome && <p style={{ margin: 0, fontSize: 11, color: 'rgba(255,255,255,.45)' }}>{c.nome}</p>}
                         </div>
                       </div>
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="#ff3040" aria-label="Curtido"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.2 0 3.7 1.3 5.2 3 1.5-1.7 3-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z" /></svg>
