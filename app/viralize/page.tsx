@@ -1,73 +1,66 @@
 import type { Metadata } from 'next';
 import Script from 'next/script';
-import { Anton, Inter } from 'next/font/google';
+import { Inter } from 'next/font/google';
+import Video from './Video';
 
-// Página de anúncio da Inner (innersocial.com.br/viralize).
+// Página de anúncio da Inner (innersocial.com.br/viralize), no mesmo formato de página de vídeo (VSL):
+// título, vídeo vertical, botão para a loja, números e chamada para os comentários no Instagram.
 // Texto neutro de propósito: sem citar seguidores, curtidas ou engajamento (regra para anúncios na Meta).
-const anton = Anton({ weight: '400', subsets: ['latin'], display: 'swap' });
-const inter = Inter({ subsets: ['latin'], weight: ['400', '600', '700', '800'], display: 'swap' });
+const inter = Inter({ subsets: ['latin'], weight: ['400', '500', '600', '700', '900'], display: 'swap' });
 
 const PIXEL_META = '1142632715225434';
 const LOJA = 'https://loja.innersocial.com.br/';
+const INSTAGRAM = 'https://www.instagram.com/inner_solucoes/';
+const COR = '#F05209'; // laranja da Inner
+const LARG = 'min(20.9375rem, calc(100vw - 40px))';
 
 export const metadata: Metadata = {
-  title: { absolute: 'Inner | Faça seu conteúdo chegar mais longe' },
-  description: 'A Inner ajuda o seu conteúdo a chegar em muito mais pessoas, com pagamento por Pix e acompanhamento do pedido em tempo real.',
+  title: { absolute: 'Inner | Faça seu post chegar em milhares de pessoas' },
+  description: 'A Inner impulsiona suas publicações para que elas cheguem em muito mais pessoas. Pagamento por Pix e acompanhamento do pedido em tempo real.',
   icons: { icon: [{ url: '/inner-icone.png', type: 'image/png' }], apple: '/inner-icone.png' },
   openGraph: {
-    title: 'Inner | Faça seu conteúdo chegar mais longe',
+    title: 'Inner | Faça seu post chegar em milhares de pessoas',
     description: 'Pagamento por Pix e acompanhamento do pedido em tempo real.',
-    siteName: 'Inner Soluções Digitais',
-    url: 'https://innersocial.com.br/viralize',
-    locale: 'pt_BR',
-    type: 'website',
+    siteName: 'Inner Soluções Digitais', url: 'https://innersocial.com.br/viralize', locale: 'pt_BR', type: 'website',
   },
 };
 
-const LARANJA = '#F05209';
-const MARROM = '#4A1406';
-const CREME = '#F6E4CC';
-
-// Números reais do painel (07/12/2026), arredondados para baixo
 const NUMEROS = [
-  { n: '+900', t: 'Pedidos entregues' },
-  { n: '+670', t: 'Clientes atendidos' },
-  { n: '+2.200', t: 'Pessoas atendidas no WhatsApp' },
+  { n: '+900', t: 'PEDIDOS ENTREGUES' },
+  { n: '+670', t: 'CLIENTES ATENDIDOS' },
+  { n: '+2.200', t: 'PESSOAS ATENDIDAS NO WHATSAPP' },
 ];
 
-const PASSOS = [
-  { n: '1', t: 'Escolha o seu plano', d: 'Veja as opções na loja e escolha a que faz sentido para o seu momento.' },
-  { n: '2', t: 'Mande o link do conteúdo', d: 'Informe a publicação ou o perfil que vai receber. Nunca pedimos senha.' },
-  { n: '3', t: 'Pague por Pix', d: 'O pagamento é confirmado na hora e o pedido começa automaticamente.' },
-  { n: '4', t: 'Acompanhe em tempo real', d: 'Você recebe um link para acompanhar cada etapa do seu pedido.' },
-];
+const brilho = (h: number | string) => ({
+  pointerEvents: 'none' as const, position: 'absolute' as const, left: '50%', transform: 'translateX(-50%)', zIndex: 0,
+  height: h, background: 'radial-gradient(50% 50% at 50% 50%, rgba(200,200,200,.5) 0%, rgba(150,150,150,.25) 40%, transparent 70%)',
+  filter: 'blur(80px)', borderRadius: '40% 60% 55% 45% / 50% 40% 60% 50%',
+});
 
-const PORQUE = [
-  { t: 'Sem senha', d: 'Trabalhamos só com o link público. Sua conta continua 100% com você.' },
-  { t: 'Início rápido', d: 'Assim que o Pix cai, o pedido entra em processamento.' },
-  { t: 'Atendimento no WhatsApp', d: 'Ficou com dúvida? Nossa equipe responde por lá.' },
-  { t: 'Pedido acompanhado', d: 'Você vê o andamento do seu pedido em tempo real.' },
-];
+function Seta() {
+  return <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d="M6 1v9M2 6.5 6 10.5 10 6.5" stroke="rgba(255,255,255,.52)" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
 
-function Botao({ href, children, claro = false }: { href: string; children: React.ReactNode; claro?: boolean }) {
+function BotaoBrilho({ href, children, alto = false }: { href: string; children: React.ReactNode; alto?: boolean }) {
   return (
-    <a
-      href={href}
-      style={{
-        display: 'block', width: '100%', maxWidth: 440, margin: '0 auto', boxSizing: 'border-box', textAlign: 'center',
-        padding: '20px 16px', borderRadius: 999, fontWeight: 800, fontSize: 'clamp(15px, 4.4vw, 18px)', whiteSpace: 'nowrap', letterSpacing: 0.3, textDecoration: 'none',
-        background: claro ? 'transparent' : CREME, color: claro ? CREME : MARROM,
-        border: claro ? `2px solid ${CREME}` : 'none', boxShadow: claro ? 'none' : '0 10px 30px rgba(0,0,0,.18)',
-      }}
-    >
-      {children}
-    </a>
+    <div className="vlz-glow" style={{ position: 'relative', marginTop: 15, width: '100%', boxSizing: 'border-box', padding: 1, borderRadius: 999, background: 'linear-gradient(to bottom, #fff, #464646)' }}>
+      <a href={href} style={{
+        display: 'block', width: '100%', boxSizing: 'border-box', padding: alto ? '20px 16px' : '16px 16px', lineHeight: 1, fontSize: 18,
+        borderRadius: 999, fontWeight: 900, textAlign: 'center', color: '#fff', textDecoration: 'none',
+        background: 'linear-gradient(to right, #46464620, #ffffff20, #46464620), #141414',
+      }}>{children}</a>
+    </div>
   );
 }
 
 export default function Viralize() {
   return (
-    <div className={inter.className} style={{ background: LARANJA, color: CREME, minHeight: '100vh', overflow: 'hidden', position: 'relative' }}>
+    <div className={inter.className} style={{ background: '#000', color: '#fff', minHeight: '100vh', overflowX: 'hidden', position: 'relative' }}>
+      <style>{`
+        @keyframes vlzGlow { 0%,100% { box-shadow: 0 0 0 rgba(255,255,255,0); } 50% { box-shadow: 0 0 22px rgba(255,255,255,.35); } }
+        .vlz-glow { animation: vlzGlow 2.4s ease-in-out infinite; }
+        html { scroll-behavior: smooth; }
+      `}</style>
       <Script id="pixel-meta" strategy="afterInteractive">{`
 !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
 n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
@@ -75,83 +68,61 @@ n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0
 (window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
 fbq('init','${PIXEL_META}');fbq('track','PageView');`}</Script>
 
-      {/* Círculos do fundo, iguais aos dos criativos */}
-      <div aria-hidden style={{ position: 'absolute', width: 900, height: 900, borderRadius: '50%', background: '#F4661C', right: -520, top: -460 }} />
-      <div aria-hidden style={{ position: 'absolute', width: 700, height: 700, borderRadius: '50%', background: '#DE4905', left: -480, top: 900 }} />
-
-      <main style={{ position: 'relative', maxWidth: 720, margin: '0 auto', padding: '28px 20px 64px' }}>
-        <header style={{ display: 'flex', justifyContent: 'center', marginBottom: 36 }}>
+      <main style={{ position: 'relative', paddingTop: 46 }}>
+        <section style={{ position: 'relative', display: 'grid', justifyItems: 'center', width: LARG, margin: '0 auto', textAlign: 'center' }}>
+          <div aria-hidden style={{ ...brilho(570), top: '10%', width: 340 }} />
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/viralize/logo.png" alt="Inner Soluções Digitais" width={220} height={48} style={{ width: 220, height: 'auto' }} />
-        </header>
+          <img src="/viralize/logo.png" alt="Inner Soluções Digitais" width={150} height={33} style={{ position: 'relative', width: 150, height: 'auto', marginBottom: 33 }} />
 
-        <section style={{ textAlign: 'center' }}>
-          <h1 className={anton.className} style={{ color: MARROM, fontWeight: 400, textTransform: 'uppercase', fontSize: 'clamp(40px, 10vw, 72px)', lineHeight: 1, margin: '0 0 18px' }}>
-            Como fazer o seu conteúdo chegar em <span style={{ color: CREME }}>muito mais pessoas?</span>
+          <h1 style={{ position: 'relative', maxWidth: '16ch', letterSpacing: '0.025em', fontSize: '2rem', fontWeight: 900, lineHeight: 1.2, margin: 0 }}>
+            COMO FAZER PARA SEU POST <span style={{ display: 'block', color: COR }}>SER ENTREGUE</span> PARA MILHARES DE<span style={{ display: 'block', color: COR }}> PESSOAS?</span>
           </h1>
-          <p style={{ fontSize: 19, lineHeight: 1.5, maxWidth: 560, margin: '0 auto 32px', fontWeight: 600 }}>
-            A Inner dá o empurrão que o seu post precisa para ganhar movimento e ser visto, com pagamento por Pix e acompanhamento do pedido em tempo real.
+          <p style={{ position: 'relative', margin: '20px 0 31px', fontSize: 14, fontWeight: 500, color: '#767676', lineHeight: 1.1 }}>
+            Impulsionamos as suas publicações para que elas cheguem em muito mais pessoas, com pagamento por Pix e acompanhamento em tempo real
           </p>
-          <div style={{ display: 'grid', gap: 14 }}>
-            <Botao href={LOJA}>QUERO VIRALIZAR →</Botao>
-            <Botao href="#como-funciona" claro>SERÁ QUE FUNCIONA MESMO?</Botao>
+          <p style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 10, width: '100%', boxSizing: 'border-box', padding: '11px 16px', margin: 0, background: '#141414', borderRadius: 999, color: 'rgba(255,255,255,.52)', fontWeight: 500, fontSize: 14, border: '1px solid rgba(255,255,255,.15)' }}>
+            <Seta />ASSISTA O VÍDEO ABAIXO<Seta />
+          </p>
+
+          <div style={{ position: 'relative', margin: '60px 0 22px', width: 'min(20rem, 100%)' }}>
+            <Video src="/viralize/vsl.mp4" poster="/viralize/vsl-poster.jpg" cor={COR} />
           </div>
+          <p style={{ position: 'relative', color: 'rgba(255,255,255,.22)', fontSize: 14, margin: 0 }}>ASSISTA AO VÍDEO PARA CONTINUAR</p>
+          <BotaoBrilho href={LOJA}>QUERO VIRALIZAR</BotaoBrilho>
+          <a href="#comentarios" style={{ position: 'relative', display: 'block', marginTop: 18, width: '100%', boxSizing: 'border-box', padding: '12px 16px', lineHeight: 1, background: 'rgba(255,255,255,.03)', borderRadius: 999, color: 'rgba(255,255,255,.3)', fontSize: 14, border: '1px solid rgba(255,255,255,.1)', textDecoration: 'none' }}>
+            SERÁ QUE FUNCIONA MESMO?
+          </a>
         </section>
 
-        <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, margin: '48px 0' }}>
-          {NUMEROS.map((x) => (
-            <div key={x.t} style={{ background: MARROM, borderRadius: 22, padding: '22px 18px', textAlign: 'center' }}>
-              <div className={anton.className} style={{ fontSize: 48, lineHeight: 1, color: CREME }}>{x.n}</div>
-              <div style={{ marginTop: 8, fontSize: 14, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, opacity: 0.9 }}>{x.t}</div>
+        <div style={{ position: 'relative' }}>
+          <div aria-hidden style={{ ...brilho(1400), top: 0, width: 400, borderRadius: '45% 55% 50% 50% / 55% 45% 55% 45%' }} />
+          <section style={{ position: 'relative', padding: '120px 0', width: LARG, margin: '0 auto' }}>
+            <ul style={{ display: 'grid', gap: 50, textAlign: 'center', listStyle: 'none', margin: 0, padding: 0 }}>
+              {NUMEROS.map((x) => (
+                <li key={x.t}>
+                  <span style={{ fontWeight: 700, fontSize: 36, display: 'block' }}>{x.n}</span>
+                  <span style={{ fontSize: 12, color: 'rgba(255,255,255,.8)' }}>{x.t}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section id="comentarios" style={{ position: 'relative', paddingBottom: 62 }}>
+            <h2 style={{ textAlign: 'center', fontWeight: 900, fontSize: 24, margin: 0 }}>
+              NÃO SOMOS NÓS FALANDO…<span style={{ color: COR }}><br />SÃO NOSSOS CLIENTES</span>
+            </h2>
+            <p style={{ margin: '20px auto 0', textAlign: 'center', color: 'rgba(118,118,118,.8)', fontSize: 14, maxWidth: '40ch', padding: '0 20px' }}>
+              Não acredite só em palavras. Veja o que os nossos clientes dizem no Instagram.
+            </p>
+            <div style={{ width: LARG, margin: '40px auto 0' }}>
+              <a href={INSTAGRAM} target="_blank" rel="noopener noreferrer" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, width: '100%', boxSizing: 'border-box', padding: '13px 16px', lineHeight: 1, background: 'rgba(70,70,70,.2)', borderRadius: 999, color: 'rgba(255,255,255,.3)', fontSize: 14, border: '1px solid rgba(255,255,255,.18)', textDecoration: 'none' }}>
+                VER COMENTÁRIOS NO INSTAGRAM
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.45)" strokeWidth="2" aria-hidden><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r="1" fill="rgba(255,255,255,.45)" /></svg>
+              </a>
+              <BotaoBrilho href={LOJA} alto>QUERO VIRALIZAR AGORA</BotaoBrilho>
             </div>
-          ))}
-        </section>
-
-        <section id="como-funciona" style={{ scrollMarginTop: 20 }}>
-          <h2 className={anton.className} style={{ color: MARROM, fontWeight: 400, fontSize: 'clamp(32px, 8vw, 52px)', textTransform: 'uppercase', textAlign: 'center', lineHeight: 1.05, margin: '0 0 8px' }}>
-            Simples assim
-          </h2>
-          <p style={{ textAlign: 'center', margin: '0 0 24px', fontWeight: 600 }}>Do pedido ao resultado, sem complicação.</p>
-          <div style={{ display: 'grid', gap: 12 }}>
-            {PASSOS.map((p) => (
-              <div key={p.n} style={{ display: 'flex', gap: 16, alignItems: 'flex-start', background: CREME, color: MARROM, borderRadius: 22, padding: '18px 20px' }}>
-                <div className={anton.className} style={{ flex: '0 0 auto', width: 48, height: 48, borderRadius: '50%', background: LARANJA, color: CREME, display: 'grid', placeItems: 'center', fontSize: 26 }}>{p.n}</div>
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: 18 }}>{p.t}</div>
-                  <div style={{ fontSize: 15, lineHeight: 1.45, marginTop: 4 }}>{p.d}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section style={{ margin: '48px 0' }}>
-          <h2 className={anton.className} style={{ color: MARROM, fontWeight: 400, fontSize: 'clamp(32px, 8vw, 52px)', textTransform: 'uppercase', textAlign: 'center', lineHeight: 1.05, margin: '0 0 24px' }}>
-            Por que a Inner?
-          </h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
-            {PORQUE.map((p) => (
-              <div key={p.t} style={{ border: `2px solid ${CREME}`, borderRadius: 22, padding: '18px 20px' }}>
-                <div style={{ fontWeight: 800, fontSize: 18 }}>{p.t}</div>
-                <div style={{ fontSize: 15, lineHeight: 1.45, marginTop: 4, opacity: 0.95 }}>{p.d}</div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section style={{ textAlign: 'center', background: MARROM, borderRadius: 28, padding: '32px 20px' }}>
-          <h2 className={anton.className} style={{ fontWeight: 400, fontSize: 'clamp(30px, 8vw, 48px)', textTransform: 'uppercase', lineHeight: 1.05, margin: '0 0 10px' }}>
-            Pronto para chegar mais longe?
-          </h2>
-          <p style={{ margin: '0 0 22px', fontWeight: 600 }}>Acesse a loja, escolha o seu plano e comece hoje.</p>
-          <Botao href={LOJA}>QUERO VIRALIZAR AGORA →</Botao>
-          <p style={{ margin: '16px 0 0', fontSize: 14, opacity: 0.85 }}>innersocial.com.br</p>
-        </section>
-
-        <footer style={{ textAlign: 'center', fontSize: 12, opacity: 0.8, marginTop: 32, lineHeight: 1.6 }}>
-          Inner Soluções Digitais · Pagamento por Pix<br />
-          Não temos ligação com o Instagram ou a Meta.
-        </footer>
+          </section>
+        </div>
       </main>
     </div>
   );
