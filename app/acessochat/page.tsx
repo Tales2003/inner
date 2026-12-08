@@ -3121,6 +3121,7 @@ function AbaComercial({ senha, onErro, onAbrirConversa, numeros }: {
               <summary>Configurar follow ups</summary>
               <FollowupConfig senha={senha} onErro={onErro} inicio={ini} fim={fim} />
               <FollowsEspeciais senha={senha} onErro={onErro} />
+              <FollowEntregue senha={senha} onErro={onErro} />
             </details>
           </>
         )}
@@ -3578,14 +3579,14 @@ type CfgF3 = { ativo: boolean; de: number; ate: number; intervalo: number; numer
 type CfgF4 = { ativo: boolean; de: number; ate: number; intervalo: number; texto: string };
 type DadosEspeciais = { loja: CfgLoja; f3: CfgF3; f4: CfgF4; numeros: { phone_number_id: string; rotulo: string }[] };
 
-function TesteEspecial({ senha, corpo, pronto }: { senha: string; corpo: (tel: string) => Record<string, unknown>; pronto: boolean }) {
+function TesteEspecial({ senha, corpo, pronto, url }: { senha: string; corpo: (tel: string) => Record<string, unknown>; pronto: boolean; url?: string }) {
   const [tel, setTel] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [msg, setMsg] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
   async function testar() {
     setEnviando(true); setMsg(null);
     try {
-      await chamar(senha, corpo(tel), FOLLOW_URL);
+      await chamar(senha, corpo(tel), url ?? FOLLOW_URL);
       setMsg({ tipo: 'ok', texto: 'Enviado. Confira no WhatsApp.' });
     } catch (e) { setMsg({ tipo: 'erro', texto: (e as Error).message }); } finally { setEnviando(false); }
   }
@@ -3751,6 +3752,85 @@ function FollowsEspeciais({ senha, onErro }: { senha: string; onErro: (e: unknow
             <div className="wa-prompt-acoes">
               {mudou && <button className="wa-botao-sec" disabled={salvando} onClick={() => { setLoja(salvo.loja); setF3(salvo.f3); setF4(salvo.f4); }}>Desfazer</button>}
               <button className="wa-botao-pri" onClick={salvar} disabled={salvando || !mudou}>{salvando ? 'Salvando…' : 'Salvar follows específicos'}</button>
+            </div>
+          )}
+        </>
+      )}
+      {msg && <div className={`wa-prompt-msg ${msg.tipo}`}>{msg.texto}</div>}
+    </section>
+  );
+}
+
+
+/* ===== Follow do pedido entregue: sai quando um pedido de engajamento de post é concluído ===== */
+const ENTREGUE_URL = API.replace(/\/painel\/?$/, '/followup-entregue');
+type CfgEntregue = { ativo: boolean; texto: string; padrao?: string; resumo?: { enviados: number; fora_janela: number } };
+
+function FollowEntregue({ senha, onErro }: { senha: string; onErro: (e: unknown) => void }) {
+  const so = usePapel() === 'espectador';
+  const [salvo, setSalvo] = useState<CfgEntregue | null>(null);
+  const [cfg, setCfg] = useState<CfgEntregue | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const [msg, setMsg] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
+
+  const carregar = useCallback(async () => {
+    try {
+      const r = await chamar<CfgEntregue>(senha, { acao: 'ler' }, ENTREGUE_URL);
+      setSalvo(r); setCfg(r);
+    } catch (e) {
+      const err = e as Error & { status?: number };
+      if (err.status === 401) onErro(e); else setMsg({ tipo: 'erro', texto: err.message });
+    }
+  }, [senha, onErro]);
+  useEffect(() => { carregar(); }, [carregar]);
+
+  const mudou = Boolean(salvo && cfg && (salvo.ativo !== cfg.ativo || salvo.texto !== cfg.texto));
+
+  async function salvar() {
+    if (!cfg) return;
+    setSalvando(true); setMsg(null);
+    try {
+      const r = await chamar<CfgEntregue>(senha, { acao: 'salvar', ativo: cfg.ativo, texto: cfg.texto }, ENTREGUE_URL);
+      setSalvo(r); setCfg(r);
+      setMsg({ tipo: 'ok', texto: 'Follow do pedido entregue salvo.' });
+    } catch (e) {
+      const err = e as Error & { status?: number };
+      if (err.status === 401) onErro(e); else setMsg({ tipo: 'erro', texto: err.message });
+    } finally { setSalvando(false); }
+  }
+
+  return (
+    <section className="adm-bloco">
+      <h3>Follow do pedido entregue</h3>
+      <p className="est-dica">Sai na hora em que um pedido de engajamento de post fica concluído, pelo número que atendeu o cliente. Não sai em pedido só de seguidores, quando o cliente ainda tem outro pedido em andamento, com a IA pausada, ou fora das 24h da última mensagem dele (regra da Meta). No máximo um a cada 6h por cliente.</p>
+      {!cfg || !salvo ? (
+        <div className="wa-carregando">Carregando…</div>
+      ) : (
+        <>
+          <div className="fu-grade">
+            <div className={`fu-cartao ${cfg.ativo ? '' : 'desligado'}`}>
+              <div className="fu-cartao-topo">
+                <div>
+                  <b>Pedido entregue</b>
+                  <small>{salvo.resumo ? `Últimos 7 dias: ${salvo.resumo.enviados} enviados, ${salvo.resumo.fora_janela} fora da janela de 24h` : 'Agradece e oferece impulsionar outro post.'}</small>
+                </div>
+                <label className="wa-interruptor compacto">
+                  <input type="checkbox" checked={cfg.ativo} disabled={so} onChange={(e) => setCfg({ ...cfg, ativo: e.target.checked })} />
+                  <span className="wa-interruptor-trilho"><span /></span>
+                </label>
+              </div>
+              <div className="fup-bloco">
+                <b>Mensagem</b>
+                <textarea className="fu-texto" rows={6} value={cfg.texto} disabled={so} onChange={(e) => setCfg({ ...cfg, texto: e.target.value })} />
+                <small className="est-dica">Use {'{nome}'} para o primeiro nome do cliente.</small>
+              </div>
+              {!so && <TesteEspecial senha={senha} pronto={!!salvo.texto.trim()} url={ENTREGUE_URL} corpo={(tel) => ({ acao: 'testar', tel })} />}
+            </div>
+          </div>
+          {!so && (
+            <div className="wa-prompt-acoes">
+              {mudou && <button className="wa-botao-sec" disabled={salvando} onClick={() => setCfg(salvo)}>Desfazer</button>}
+              <button className="wa-botao-pri" onClick={salvar} disabled={salvando || !mudou}>{salvando ? 'Salvando…' : 'Salvar follow do pedido entregue'}</button>
             </div>
           )}
         </>
