@@ -1,6 +1,6 @@
 # Aplica no agente da Inner (função webhook-whatsapp do Supabase) a troca automática de chaves de IA.
 # Baixa o código que está no ar, aplica o patch e publica de novo. Nenhum segredo fica no repositório.
-# Precisa do segredo SUPABASE_ACCESS_TOKEN em Settings > Secrets and variables > Actions.
+# Precisa do segredo SUPABASE_ACCESS_TOKEN em Settings > Secrets and variables > Actions (já configurado).
 name: Agente da Inner, chaves de IA
 
 on:
