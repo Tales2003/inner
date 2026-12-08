@@ -1,0 +1,153 @@
+--- a/index.ts	2026-12-08 11:55:29.698894420 -0300
++++ b/index.ts	2026-12-08 11:55:29.700761675 -0300
+@@ -1223,25 +1223,121 @@
+ }
+ 
+ // ===== IA =====
+-async function chamarOpenAI(messages: any[], tools: any[]) {
+-  const body: any = { model: MODEL, messages };
+-  if (tools.length) body.tools = tools;
+-  if (MODEL.startsWith("gpt-5")) body.reasoning_effort = "low";
+-  const r = await fetch("https://api.openai.com/v1/chat/completions", {
+-    method: "POST",
+-    headers: { Authorization: `Bearer ${OPENAI_KEY}`, "Content-Type": "application/json" },
+-    body: JSON.stringify(body),
+-  });
+-  const j = await r.json();
+-  if (!r.ok) throw new Error(JSON.stringify(j));
+-  const u = j.usage ?? {};
+-  await registrarUso({
+-    p_openai: 1,
+-    p_entrada: Number(u.prompt_tokens ?? 0),
+-    p_cache: Number(u.prompt_tokens_details?.cached_tokens ?? 0),
+-    p_saida: Number(u.completion_tokens ?? 0),
++// Chaves cadastradas no painel (Adm > Chaves de IA), usadas em ordem de prioridade.
++// Quando uma trava (limite, crédito, chave inválida), marca até quando fica parada e passa para a próxima.
++// A chave fixa do servidor (OPENAI_API_KEY) entra sempre por último, como reserva.
++type ChaveIA = { id: number | null; nome: string; provedor: "openai" | "gemini"; chave: string; modelo: string; bloqueada_ate?: string | null };
++const URL_IA: Record<string, string> = {
++  openai: "https://api.openai.com/v1/chat/completions",
++  gemini: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
++};
++
++async function chavesIA(): Promise<ChaveIA[]> {
++  const { data } = await db.from("ia_chaves").select("id,nome,provedor,chave,modelo,bloqueada_ate")
++    .eq("ativa", true).order("prioridade").order("id");
++  const agora = Date.now();
++  const todas = (data ?? []) as ChaveIA[];
++  const livres = todas.filter((c) => !c.bloqueada_ate || new Date(c.bloqueada_ate).getTime() <= agora);
++  // Se todas estiverem paradas, tenta mesmo assim, da que libera primeiro para a última
++  const paradas = todas.filter((c) => !livres.includes(c))
++    .sort((a, b) => new Date(a.bloqueada_ate!).getTime() - new Date(b.bloqueada_ate!).getTime());
++  const lista = [...livres, ...paradas];
++  if (OPENAI_KEY && !todas.some((c) => c.chave === OPENAI_KEY)) {
++    lista.push({ id: null, nome: "Chave padrão do servidor", provedor: "openai", chave: OPENAI_KEY, modelo: MODEL });
++  }
++  return lista;
++}
++
++function proximaMeiaNoitePacifico(): Date {
++  const agora = new Date();
++  const local = new Date(agora.toLocaleString("en-US", { timeZone: "America/Los_Angeles" }));
++  const deslocamento = agora.getTime() - local.getTime();
++  const meia = new Date(local);
++  meia.setHours(24, 0, 0, 0);
++  return new Date(meia.getTime() + deslocamento + 60_000);
++}
++
++// Por quanto tempo a chave fica parada depois do erro (null: não para, só tenta a próxima)
++function paradaPorErro(c: ChaveIA, status: number, texto: string): Date | null {
++  const t = texto.toLowerCase();
++  const daqui = (ms: number) => new Date(Date.now() + ms);
++  if (status === 401 || status === 403) return daqui(6 * 3600_000); // chave inválida ou sem permissão
++  if (status === 402 || t.includes("insufficient_quota") || t.includes("billing")) return daqui(3600_000); // sem crédito
++  if (status === 429) {
++    if (c.provedor === "gemini" && /per ?day|perday|daily/.test(t)) return proximaMeiaNoitePacifico(); // cota diária grátis
++    const espera = t.match(/retry(?:delay|_after|\s*in)?["':\s]*([\d.]+)\s*s/);
++    return daqui(Math.min(Math.max(Number(espera?.[1] ?? 60), 20), 600) * 1000);
++  }
++  if (status === 400 || status === 404) return daqui(10 * 60_000); // modelo errado ou pedido recusado
++  return null; // instabilidade do provedor: tenta a próxima sem parar esta
++}
++
++// A Gemini devolve campos extras nas chamadas de ferramenta; a OpenAI recusa esses campos
++function limparParaOpenAI(messages: any[]) {
++  return messages.map((m) => {
++    if (!m || typeof m !== "object") return m;
++    const { extra_content: _e, ...resto } = m;
++    if (Array.isArray(resto.tool_calls)) resto.tool_calls = resto.tool_calls.map(({ extra_content: _x, ...tc }: any) => tc);
++    return resto;
+   });
+-  return j.choices[0].message;
++}
++
++// Dentro de uma mesma resposta, mantém a chave que funcionou (evita trocar de provedor no meio das ferramentas)
++async function chamarOpenAI(messages: any[], tools: any[], estado: { preferida?: number | null } = {}) {
++  let lista = await chavesIA();
++  if (estado.preferida !== undefined) {
++    const i = lista.findIndex((c) => c.id === estado.preferida);
++    if (i > 0) lista = [lista[i], ...lista.slice(0, i), ...lista.slice(i + 1)];
++  }
++  const erros: string[] = [];
++  for (const c of lista) {
++    const body: any = { model: c.modelo, messages: c.provedor === "openai" ? limparParaOpenAI(messages) : messages };
++    if (tools.length) body.tools = tools;
++    if (c.provedor === "openai" && c.modelo.startsWith("gpt-5")) body.reasoning_effort = "low";
++    let status = 0;
++    let texto = "";
++    let j: any = null;
++    try {
++      const r = await fetch(URL_IA[c.provedor], {
++        method: "POST",
++        headers: { Authorization: `Bearer ${c.chave}`, "Content-Type": "application/json" },
++        body: JSON.stringify(body),
++        signal: AbortSignal.timeout(90_000),
++      });
++      status = r.status;
++      texto = await r.text();
++      try { j = JSON.parse(texto); } catch (_) { j = null; }
++      if (r.ok && j?.choices?.[0]?.message) {
++        const u = j.usage ?? {};
++        if (c.provedor === "openai") {
++          await registrarUso({
++            p_openai: 1,
++            p_entrada: Number(u.prompt_tokens ?? 0),
++            p_cache: Number(u.prompt_tokens_details?.cached_tokens ?? 0),
++            p_saida: Number(u.completion_tokens ?? 0),
++          });
++        }
++        if (c.id !== null) {
++          await db.rpc("ia_chave_usada", { p_id: c.id }).then(() => {}, () => {});
++        }
++        estado.preferida = c.id;
++        return j.choices[0].message;
++      }
++    } catch (e) {
++      texto = String(e);
++    }
++    const resumo = `${c.nome}: ${status || "sem resposta"} ${texto.slice(0, 300)}`;
++    erros.push(resumo);
++    const ate = paradaPorErro(c, status, texto);
++    if (c.id !== null) {
++      await db.from("ia_chaves").update({
++        ultimo_erro: `${status || "sem resposta"} ${texto.slice(0, 500)}`, ultimo_erro_em: new Date().toISOString(),
++        ...(ate ? { bloqueada_ate: ate.toISOString() } : {}),
++      }).eq("id", c.id);
++    }
++    await log("ia", "chave_falhou", null, resumo, { chave: c.nome, status, parada_ate: ate?.toISOString() ?? null });
++  }
++  throw new Error(`Nenhuma chave de IA respondeu. ${erros.join(" | ")}`);
+ }
+ 
+ function extrairHoras(t: string): string[] {
+@@ -1293,8 +1389,9 @@
+   let enviouMaterial = false;
+   let vazias = 0;
+   let aprovadoNaHora = false;
++  const estadoIA: { preferida?: number | null } = {};
+   for (let i = 0; i < 8; i++) {
+-    const msg = await chamarOpenAI(messages, tools);
++    const msg = await chamarOpenAI(messages, tools, estadoIA);
+     if (msg.tool_calls?.length) {
+       messages.push(msg);
+       for (const tc of msg.tool_calls) {

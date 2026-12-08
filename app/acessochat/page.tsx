@@ -634,6 +634,7 @@ function AbaAdm({ senha, onErro }: { senha: string; onErro: (e: unknown) => void
           </details>
         </section>
 
+        <ChavesIA senha={senha} onErro={onErro} />
         <NumerosConectados senha={senha} onErro={onErro} />
         <AvisosWhats senha={senha} onErro={onErro} />
         <Notificacoes senha={senha} />
@@ -675,6 +676,194 @@ function AbaAdm({ senha, onErro }: { senha: string; onErro: (e: unknown) => void
         </section>
       </div>
     </div>
+  );
+}
+
+/* ===== Chaves de IA em ordem de prioridade ===== */
+
+type ChaveIA = {
+  id: number; nome: string; provedor: 'openai' | 'gemini'; final: string; modelo: string; prioridade: number; ativa: boolean;
+  bloqueada_ate: string | null; ultimo_erro: string | null; ultimo_erro_em: string | null; ultimo_uso: string | null; usos: number;
+};
+const NOME_PROVEDOR: Record<string, string> = { openai: 'OpenAI', gemini: 'Gemini (Google)' };
+const IA_CHAVES_URL = API.replace(/\/painel\/?$/, '/ia-chaves');
+const FORM_CHAVE_VAZIO = { id: 0, nome: '', provedor: 'gemini' as 'openai' | 'gemini', modelo: '', chave: '', ativa: true };
+
+function horaOuData(iso: string) {
+  const d = new Date(iso);
+  const hoje = new Date();
+  const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === hoje.toDateString() ? hora : `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} às ${hora}`;
+}
+
+function motivoParada(erro: string | null) {
+  const e = (erro ?? '').toLowerCase();
+  if (/^(401|403)/.test(e)) return 'chave inválida';
+  if (e.includes('insufficient_quota') || e.includes('billing') || e.startsWith('402')) return 'sem crédito';
+  if (e.startsWith('429')) return /per ?day|perday|daily/.test(e) ? 'cota do dia acabou' : 'limite por minuto';
+  if (/^(400|404)/.test(e)) return 'modelo ou pedido recusado';
+  return 'erro no provedor';
+}
+
+function ChavesIA({ senha, onErro }: { senha: string; onErro: (e: unknown) => void }) {
+  const papel = usePapel();
+  const [lista, setLista] = useState<ChaveIA[] | null>(null);
+  const [padrao, setPadrao] = useState('');
+  const [form, setForm] = useState<typeof FORM_CHAVE_VAZIO | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [msg, setMsg] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
+
+  const carregar = useCallback(async () => {
+    try {
+      const r = await chamar<{ chaves: ChaveIA[]; padrao_modelo: string }>(senha, { acao: 'ia_chaves' }, IA_CHAVES_URL);
+      setLista(r.chaves);
+      setPadrao(r.padrao_modelo);
+    } catch (e) {
+      onErro(e);
+    }
+  }, [senha, onErro]);
+  useEffect(() => { if (papel === 'dono') carregar(); }, [carregar, papel]);
+  if (papel !== 'dono') return null;
+
+  async function executar(corpo: Record<string, unknown>, ok?: string) {
+    setOcupado(true);
+    setMsg(null);
+    try {
+      await chamar(senha, corpo, IA_CHAVES_URL);
+      if (ok) setMsg({ tipo: 'ok', texto: ok });
+      await carregar();
+      return true;
+    } catch (e) {
+      const err = e as Error & { status?: number };
+      if (err.status === 401) onErro(e);
+      else setMsg({ tipo: 'erro', texto: err.message });
+      return false;
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function mover(i: number, d: -1 | 1) {
+    if (!lista) return;
+    const nova = [...lista];
+    const j = i + d;
+    if (j < 0 || j >= nova.length) return;
+    [nova[i], nova[j]] = [nova[j], nova[i]];
+    setLista(nova);
+    await executar({ acao: 'ia_chaves_ordem', ids: nova.map((c) => c.id) });
+  }
+
+  async function salvar() {
+    if (!form) return;
+    const { id, ...resto } = form;
+    if (await executar({ acao: 'ia_chave_salvar', ...(id ? { id } : {}), ...resto }, id ? 'Chave atualizada.' : 'Chave adicionada no fim da fila. Use Testar para conferir.')) setForm(null);
+  }
+
+  async function testar(c: ChaveIA) {
+    setOcupado(true);
+    setMsg(null);
+    try {
+      const r = await chamar<{ ok: boolean; ms?: number; status?: number; erro?: string }>(senha, { acao: 'ia_chave_testar', id: c.id }, IA_CHAVES_URL);
+      setMsg(r.ok
+        ? { tipo: 'ok', texto: `${c.nome} respondeu em ${((r.ms ?? 0) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s.` }
+        : { tipo: 'erro', texto: `${c.nome} falhou${r.status ? ` (${r.status})` : ''}: ${r.erro ?? 'sem resposta'}` });
+      await carregar();
+    } catch (e) {
+      onErro(e);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  const agora = Date.now();
+  const emUso = lista?.find((c) => c.ativa && (!c.bloqueada_ate || new Date(c.bloqueada_ate).getTime() <= agora));
+
+  return (
+    <section className="adm-bloco">
+      <h3>Chaves de IA (ordem de uso)</h3>
+      <p className="adm-nota">
+        O agente usa a primeira chave livre da lista. Quando ela trava (limite do dia, limite por minuto, crédito acabou ou chave inválida), passa na hora para a próxima e volta para a primeira assim que ela libera.
+        Por último entra sempre a chave padrão do servidor (OpenAI, modelo {padrao || '...'}).
+      </p>
+      {!lista ? (
+        <div className="wa-carregando">Carregando…</div>
+      ) : !lista.length ? (
+        <p className="adm-vazio">Nenhuma chave cadastrada. Hoje o agente usa só a chave padrão do servidor.</p>
+      ) : (
+        <div className="iak-lista">
+          {lista.map((c, i) => {
+            const parada = c.ativa && c.bloqueada_ate && new Date(c.bloqueada_ate).getTime() > agora;
+            const status = !c.ativa ? { cls: 'off', txt: 'Desligada' }
+              : parada ? { cls: 'parada', txt: `Parada até ${horaOuData(c.bloqueada_ate!)} (${motivoParada(c.ultimo_erro)})` }
+              : emUso?.id === c.id ? { cls: 'uso', txt: 'Em uso agora' } : { cls: 'livre', txt: 'Reserva' };
+            return (
+              <div key={c.id} className="iak-item">
+                <div className="iak-ordem">
+                  <button className="wa-link" disabled={ocupado || i === 0} onClick={() => mover(i, -1)} title="Subir">▲</button>
+                  <b>{i + 1}</b>
+                  <button className="wa-link" disabled={ocupado || i === lista.length - 1} onClick={() => mover(i, 1)} title="Descer">▼</button>
+                </div>
+                <div className="iak-info">
+                  <div className="iak-nome">{c.nome} <span className={`iak-status ${status.cls}`}>{status.txt}</span></div>
+                  <small>{NOME_PROVEDOR[c.provedor]} · {c.modelo} · chave terminando em {c.final} · {c.usos.toLocaleString('pt-BR')} usos{c.ultimo_uso ? `, último ${horaOuData(c.ultimo_uso)}` : ''}</small>
+                  {c.ultimo_erro && c.ultimo_erro_em && (!c.ultimo_uso || c.ultimo_erro_em > c.ultimo_uso) && (
+                    <small className="iak-erro" title={c.ultimo_erro}>Último erro ({horaOuData(c.ultimo_erro_em)}): {c.ultimo_erro.slice(0, 140)}</small>
+                  )}
+                </div>
+                <div className="iak-acoes">
+                  <button className="wa-link" disabled={ocupado} onClick={() => testar(c)}>Testar</button>
+                  {parada && <button className="wa-link" disabled={ocupado} onClick={() => executar({ acao: 'ia_chave_liberar', id: c.id }, `${c.nome} liberada.`)}>Liberar</button>}
+                  <button className="wa-link" disabled={ocupado} onClick={() => { setMsg(null); setForm({ id: c.id, nome: c.nome, provedor: c.provedor, modelo: c.modelo, chave: '', ativa: c.ativa }); }}>Editar</button>
+                  <button className="wa-link" disabled={ocupado} onClick={() => executar({ acao: 'ia_chave_salvar', id: c.id, nome: c.nome, provedor: c.provedor, modelo: c.modelo, ativa: !c.ativa })}>{c.ativa ? 'Desligar' : 'Ligar'}</button>
+                  <button className="wa-link rr-apagar" disabled={ocupado} onClick={() => { if (window.confirm(`Apagar a chave ${c.nome}?`)) executar({ acao: 'ia_chave_apagar', id: c.id }, 'Chave apagada.'); }}>Apagar</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {msg && <div className={`wa-prompt-msg ${msg.tipo}`}>{msg.texto}</div>}
+      {!form ? (
+        <div className="wa-prompt-acoes">
+          <button className="wa-botao-sec" onClick={() => { setMsg(null); setForm({ ...FORM_CHAVE_VAZIO }); }}>Adicionar chave</button>
+        </div>
+      ) : (
+        <>
+          <div className="adm-campos">
+            <label>
+              <span>Nome</span>
+              <input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} placeholder="Ex.: Gemini 1" maxLength={40} />
+            </label>
+            <label>
+              <span>Provedor</span>
+              <select value={form.provedor} onChange={(e) => setForm({ ...form, provedor: e.target.value as 'openai' | 'gemini' })}>
+                <option value="gemini">Gemini (Google)</option>
+                <option value="openai">OpenAI</option>
+              </select>
+            </label>
+            <label>
+              <span>Modelo</span>
+              <input value={form.modelo} onChange={(e) => setForm({ ...form, modelo: e.target.value.trim() })} placeholder={form.provedor === 'openai' ? padrao : 'Nome exato do modelo'} />
+              <small>{form.provedor === 'gemini'
+                ? 'Copie o nome exato no Google AI Studio. Na faixa grátis, use um modelo Flash ou Flash Lite.'
+                : 'Copie o nome exato na OpenAI. O agente hoje usa o modelo do servidor mostrado acima.'}</small>
+            </label>
+            <label>
+              <span>Chave de API</span>
+              <input className="largo" type="password" autoComplete="off" value={form.chave} onChange={(e) => setForm({ ...form, chave: e.target.value })}
+                placeholder={form.id ? 'Deixe em branco para manter a atual' : form.provedor === 'gemini' ? 'AIza…' : 'sk…'} />
+              <small>{form.provedor === 'gemini' ? 'Crie em aistudio.google.com, em Get API key. Cada conta do Google tem a sua cota grátis por projeto.' : 'Crie em platform.openai.com, em API keys.'}</small>
+            </label>
+          </div>
+          <div className="wa-prompt-acoes">
+            <button className="wa-botao-sec" onClick={() => setForm(null)} disabled={ocupado}>Cancelar</button>
+            <button className="wa-botao-pri" onClick={salvar} disabled={ocupado || !form.nome.trim() || !form.modelo || (!form.id && !form.chave.trim())}>
+              {ocupado ? 'Salvando…' : form.id ? 'Salvar' : 'Adicionar'}
+            </button>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -10037,6 +10226,23 @@ function Estilos() {
       .adm-vazio { color: var(--wa-texto-2); font-size: 13.5px; margin: 0; }
       td.adm-vazio { text-align: left !important; }
       .adm-nota { margin: 0; font-size: 12.5px; color: var(--wa-texto-2); line-height: 1.45; }
+      .iak-lista { display: flex; flex-direction: column; gap: 8px; }
+      .iak-item { display: flex; align-items: center; gap: 12px; background: #f7f8fa; border-radius: 8px; padding: 9px 11px; }
+      .iak-ordem { display: flex; flex-direction: column; align-items: center; gap: 0; flex: none; }
+      .iak-ordem .wa-link { padding: 0 4px; font-size: 11px; line-height: 1.2; }
+      .iak-ordem .wa-link:disabled { opacity: .25; }
+      .iak-ordem b { font-size: 14px; font-variant-numeric: tabular-nums; }
+      .iak-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+      .iak-nome { font-weight: 600; font-size: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+      .iak-info small { font-size: 12px; color: var(--wa-texto-2); overflow-wrap: anywhere; }
+      .iak-info small.iak-erro { color: #b42318; }
+      .iak-status { font-size: 11.5px; font-weight: 500; border-radius: 10px; padding: 1px 8px; background: #e9edef; color: var(--wa-texto-2); }
+      .iak-status.uso { background: #d9fdd3; color: #0a7a3d; }
+      .iak-status.parada { background: #fff4e5; color: #8a5a00; }
+      .iak-status.off { background: #eee; color: #888; }
+      .iak-acoes { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: flex-end; flex: none; max-width: 45%; }
+      .iak-acoes .wa-link { padding: 0; font-size: 13px; }
+      @media (max-width: 700px) { .iak-item { flex-wrap: wrap; } .iak-acoes { max-width: 100%; justify-content: flex-start; } }
       .adm-detalhes summary { cursor: pointer; font-size: 13.5px; color: var(--wa-verde-escuro); font-weight: 500; }
       .adm-detalhes[open] summary { margin-bottom: 6px; }
       .adm-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
