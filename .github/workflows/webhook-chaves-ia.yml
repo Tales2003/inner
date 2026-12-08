@@ -1,6 +1,7 @@
-# Aplica no agente da Inner (função webhook-whatsapp do Supabase) a troca automática de chaves de IA.
-# Baixa o código que está no ar, aplica o patch e publica de novo. Nenhum segredo fica no repositório.
-# Precisa do segredo SUPABASE_ACCESS_TOKEN em Settings > Secrets and variables > Actions (já configurado).
+# Aplica no agente da Inner (função webhook-whatsapp do Supabase) as mudanças guardadas em supabase/patches/webhook-whatsapp.
+# Baixa o código que está no ar, aplica só os patches que ainda faltam e publica de novo. Nenhum segredo fica no repositório.
+# Cada patch começa com uma linha "# marca: texto" que indica se ele já está aplicado.
+# Precisa do segredo SUPABASE_ACCESS_TOKEN em Settings > Secrets and variables > Actions.
 name: Agente da Inner, chaves de IA
 
 on:
@@ -8,7 +9,7 @@ on:
   push:
     branches: [main]
     paths:
-      - supabase/patches/webhook-whatsapp-chaves-ia.patch
+      - supabase/patches/webhook-whatsapp/**
       - .github/workflows/webhook-chaves-ia.yml
 
 jobs:
@@ -37,19 +38,25 @@ jobs:
           supabase init --force >/dev/null
           supabase functions download webhook-whatsapp --project-ref "$PROJETO" --use-api
 
-      - name: Aplica o patch (ou pula se já estiver aplicado)
+      - name: Aplica os patches que faltam
         run: |
           cd /tmp/sb/supabase/functions/webhook-whatsapp
-          if grep -q "async function chavesIA" index.ts; then
-            echo "Já estava aplicado. Nada a fazer."
-            echo "PULAR=1" >> "$GITHUB_ENV"
-          else
-            patch -p1 --forward --no-backup-if-mismatch < "$GITHUB_WORKSPACE/supabase/patches/webhook-whatsapp-chaves-ia.patch"
-            grep -q "async function chavesIA" index.ts
-          fi
+          mudou=0
+          for p in "$GITHUB_WORKSPACE"/supabase/patches/webhook-whatsapp/*.patch; do
+            marca="$(head -1 "$p" | sed -n 's/^# marca: //p')"
+            if [ -n "$marca" ] && grep -qF "$marca" index.ts; then
+              echo "Já aplicado: $(basename "$p")"
+              continue
+            fi
+            echo "Aplicando: $(basename "$p")"
+            patch -p1 --forward --no-backup-if-mismatch < "$p"
+            [ -z "$marca" ] || grep -qF "$marca" index.ts
+            mudou=1
+          done
+          echo "MUDOU=$mudou" >> "$GITHUB_ENV"
 
       - name: Publica
-        if: env.PULAR != '1'
+        if: env.MUDOU == '1'
         run: |
           cd /tmp/sb
           supabase functions deploy webhook-whatsapp --project-ref "$PROJETO" --no-verify-jwt --use-api --yes

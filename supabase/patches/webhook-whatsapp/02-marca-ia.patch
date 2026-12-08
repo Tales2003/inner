@@ -1,0 +1,39 @@
+# marca: ia_chave: estadoIA.chave
+--- a/index.ts	2026-12-08 12:23:14.890746624 -0300
++++ b/index.ts	2026-12-08 12:23:14.892714670 -0300
+@@ -1283,7 +1283,7 @@
+ }
+ 
+ // Dentro de uma mesma resposta, mantém a chave que funcionou (evita trocar de provedor no meio das ferramentas)
+-async function chamarOpenAI(messages: any[], tools: any[], estado: { preferida?: number | null } = {}) {
++async function chamarOpenAI(messages: any[], tools: any[], estado: { preferida?: number | null; chave?: string; modelo?: string } = {}) {
+   let lista = await chavesIA();
+   if (estado.preferida !== undefined) {
+     const i = lista.findIndex((c) => c.id === estado.preferida);
+@@ -1321,6 +1321,8 @@
+           await db.rpc("ia_chave_usada", { p_id: c.id }).then(() => {}, () => {});
+         }
+         estado.preferida = c.id;
++        estado.chave = c.nome;
++        estado.modelo = c.modelo;
+         return j.choices[0].message;
+       }
+     } catch (e) {
+@@ -1389,7 +1391,7 @@
+   let enviouMaterial = false;
+   let vazias = 0;
+   let aprovadoNaHora = false;
+-  const estadoIA: { preferida?: number | null } = {};
++  const estadoIA: { preferida?: number | null; chave?: string; modelo?: string } = {};
+   for (let i = 0; i < 8; i++) {
+     const msg = await chamarOpenAI(messages, tools, estadoIA);
+     if (msg.tool_calls?.length) {
+@@ -1433,7 +1435,7 @@
+ 
+   for (let i = 0; i < envios.length; i++) {
+     if (i > 0) await dormir(900); // mantém a ordem dos balões no WhatsApp
+-    const { data: linha } = await db.from("conversas").insert({ tel, papel: "assistant", origem: "ia", conteudo: envios[i], numero_id: canal.phoneId, entrega: "enviando" }).select("id").single();
++    const { data: linha } = await db.from("conversas").insert({ tel, papel: "assistant", origem: "ia", conteudo: envios[i], numero_id: canal.phoneId, entrega: "enviando", ia_chave: estadoIA.chave ?? null, ia_modelo: estadoIA.modelo ?? null }).select("id").single();
+     const env = await enviarTexto(canal, tel, envios[i], i === 0);
+     // Guarda o id da Meta para acompanhar enviado, entregue e lido (o banco atualiza quando a Meta avisa)
+     if (linha?.id) await db.from("conversas").update(env.ok ? { wamid: env.wamid } : { entrega: "failed", entrega_erro: env.erro }).eq("id", linha.id);

@@ -8450,6 +8450,9 @@ export default function PainelPage() {
   const [aberta, setAberta] = useState<string | null>(null);
 
   const [mensagens, setMensagens] = useState<Mensagem[]>([]);
+  // Qual IA respondeu cada mensagem (só aparece aqui no painel)
+  const [marcasIA, setMarcasIA] = useState<Record<number, { chave: string | null; modelo: string | null }>>({});
+  const marcasPedidas = useRef<Set<number>>(new Set());
   const [pausa, setPausa] = useState<{ ia_pausada: boolean; pausa_ate: string | null }>({ ia_pausada: false, pausa_ate: null });
   // Pausa com tempo (30 min, 2 h...): o fim vem da central; 'manual' = até retomar
   const [pausaAte, setPausaAte] = useState<string | null>(null);
@@ -8731,6 +8734,16 @@ export default function PainelPage() {
   useEffect(() => {
     fimRef.current?.scrollIntoView({ block: 'end' });
   }, [mensagens.length, aberta]);
+
+  useEffect(() => {
+    if (!senha) return;
+    const ids = mensagens.filter((m) => m.origem === 'ia' && !marcasPedidas.current.has(m.id)).map((m) => m.id);
+    if (!ids.length) return;
+    ids.forEach((id) => marcasPedidas.current.add(id));
+    chamar<{ marcas: Record<number, { chave: string | null; modelo: string | null }> }>(senha, { acao: 'marcas', ids }, IA_CHAVES_URL)
+      .then((r) => setMarcasIA((atual) => ({ ...atual, ...r.marcas })))
+      .catch(() => ids.forEach((id) => marcasPedidas.current.delete(id)));
+  }, [mensagens, senha]);
 
   /* Mover lead de etapa (atualiza na hora, confirma no servidor) */
   const aplicarEtapa = useCallback(
@@ -9288,7 +9301,16 @@ export default function PainelPage() {
                             return (
                               <div key={m.id} className={`wa-linha ${saida ? 'saida' : 'entrada'}`}>
                                 <div className={`wa-balao ${saida ? 'saida' : 'entrada'} ${m.origem === 'humano' ? 'humano' : ''}`}>
-                                  {rotulo && <div className={`wa-rotulo ${m.origem === 'humano' ? 'humano' : ''}`}>{rotulo}</div>}
+                                  {rotulo && (
+                                    <div className={`wa-rotulo ${m.origem === 'humano' ? 'humano' : ''}`}>
+                                      {rotulo}
+                                      {m.origem === 'ia' && marcasIA[m.id]?.modelo && (
+                                        <span className="wa-marca-ia" title={`Respondido pela chave ${marcasIA[m.id].chave ?? ''} (${marcasIA[m.id].modelo}). Só aparece no painel.`}>
+                                          {marcasIA[m.id].chave ?? marcasIA[m.id].modelo}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
                                   {midia && <MidiaNoBalao midia={midia} />}
                                   {conteudo && <span className="wa-texto"><TextoWhats texto={conteudo} /></span>}
                                   <span className="wa-hora">{horaCurta(m.criado_em)}{saida && <Tiques entrega={m.entrega} erro={m.entrega_erro} />}</span>
@@ -10643,6 +10665,7 @@ function Estilos() {
       .wa-balao.saida.humano { background: #cfe9ff; }
       .wa-rotulo { font-size: 12.8px; font-weight: 600; color: var(--wa-verde-escuro); margin-bottom: 2px; }
       .wa-rotulo.humano { color: #1a6bb3; }
+      .wa-marca-ia { margin-left: 6px; font-size: 10.5px; font-weight: 500; color: #54656f; background: rgba(0,0,0,.06); border-radius: 8px; padding: 1px 6px; vertical-align: 1px; }
       .wa-hora { float: right; font-size: 11px; color: var(--wa-texto-2); margin: 8px 0 -5px 10px; line-height: 15px; }
 
       .wa-rodape { min-height: 62px; flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 10px 16px; background: var(--wa-topo); }
