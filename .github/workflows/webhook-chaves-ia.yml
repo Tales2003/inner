@@ -52,4 +52,4 @@ jobs:
         if: env.PULAR != '1'
         run: |
           cd /tmp/sb
-          supabase functions deploy webhook-whatsapp --project-ref "$PROJETO" --no-verify-jwt --use-api
+          supabase functions deploy webhook-whatsapp --project-ref "$PROJETO" --no-verify-jwt --use-api --yes
