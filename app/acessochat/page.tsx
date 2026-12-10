@@ -3576,7 +3576,8 @@ function FollowupConfig({ senha, onErro, inicio, fim }: { senha: string; onErro:
 /* ===== Follows específicos: loja (depois do link), prova social (follow 3) e lembrete da loja (follow 4) ===== */
 type CfgLoja = { ativo: boolean; minutos: number; ate: number; texto: string };
 type CfgF3 = { ativo: boolean; de: number; ate: number; intervalo: number; numeros: string[]; imagem_url: string | null; texto: string };
-type CfgF4 = { ativo: boolean; de: number; ate: number; intervalo: number; texto: string };
+type CfgF4 = { ativo: boolean; de: number; ate: number; intervalo: number; texto: string; video_url?: string | null };
+const VIDEO_F4_PADRAO = 'https://loja.innersocial.com.br/inner/como-funciona.mp4';
 type DadosEspeciais = { loja: CfgLoja; f3: CfgF3; f4: CfgF4; numeros: { phone_number_id: string; rotulo: string }[] };
 
 function TesteEspecial({ senha, corpo, pronto, url }: { senha: string; corpo: (tel: string) => Record<string, unknown>; pronto: boolean; url?: string }) {
@@ -3744,6 +3745,15 @@ function FollowsEspeciais({ senha, onErro }: { senha: string; onErro: (e: unknow
                 <b>Mensagem</b>
                 <textarea className="fu-texto" rows={6} value={f4.texto} disabled={so} onChange={(e) => setF4({ ...f4, texto: e.target.value })} />
                 <small className="est-dica">Use {'{nome}'} para o primeiro nome do lead. Precisa terminar antes de 23h50 da última mensagem dele.</small>
+              </div>
+              <div className="fup-bloco">
+                <b>Vídeo</b>
+                <div className="fu-tipos">
+                  <button type="button" disabled={so} className={`wa-chip ${f4.video_url ? 'ativo' : ''}`} onClick={() => setF4({ ...f4, video_url: VIDEO_F4_PADRAO })}>Com o vídeo da loja</button>
+                  <button type="button" disabled={so} className={`wa-chip ${!f4.video_url ? 'ativo' : ''}`} onClick={() => setF4({ ...f4, video_url: null })}>Só texto</button>
+                </div>
+                {f4.video_url && <video src={f4.video_url} controls preload="metadata" playsInline style={{ width: '100%', maxWidth: 320, borderRadius: 8, border: '1px solid var(--wa-borda)' }} />}
+                <small className="est-dica">{f4.video_url ? 'O vídeo sai com a mensagem acima como legenda. Se o vídeo falhar, a mensagem vai só em texto.' : 'Sai só a mensagem em texto.'}</small>
               </div>
               {!so && <TesteEspecial senha={senha} pronto={!!salvo.f4.texto.trim()} corpo={(tel) => ({ acao: 'testar_loja', qual: 'f4', tel })} />}
             </div>
