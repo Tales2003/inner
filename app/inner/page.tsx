@@ -284,6 +284,32 @@ function haQuanto(iso: string) {
   const d = Math.round(h / 24);
   return d === 1 ? 'ontem' : `há ${d} dias`;
 }
+// Vídeo da página inicial: leve no celular (só baixa quando a pessoa toca em assistir)
+function VideoComoFunciona() {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [tocou, setTocou] = useState(false);
+  function assistir() {
+    const v = ref.current;
+    if (!v) return;
+    setTocou(true);
+    v.play().catch(() => {});
+  }
+  return (
+    <div className="in-video">
+      <video ref={ref} src="/inner/como-funciona.mp4" poster="/inner/como-funciona.jpg" playsInline preload="none"
+        controls={tocou} controlsList="nodownload noplaybackrate" disablePictureInPicture width={1280} height={720} />
+      {!tocou && (
+        <button type="button" className="in-video-play" onClick={assistir} aria-label="Assistir o vídeo">
+          <span className="in-video-cta">
+            <span className="in-video-ico"><svg width="30" height="30" viewBox="0 0 24 24" fill="#fff" aria-hidden><path d="M8 5v14l11-7z" /></svg></span>
+            <b>Assistir (34s)</b>
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 function AvisosCompras({ compras, pausado, gatilho }: { compras: CompraRecente[]; pausado: boolean; gatilho: number }) {
   const [atual, setAtual] = useState<CompraRecente | null>(null);
   const [fechado, setFechado] = useState(false);
@@ -404,6 +430,14 @@ function Inicio({ pacotes, onComprar }: { pacotes: Pacote[] | null; onComprar: (
               <span className="in-preco-tag">a partir de <b>R$ 9,99</b></span>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section className="in-secao in-secao-video">
+        <div className="in-largura in-estreito-video">
+          <span className="in-sobretitulo">Veja na prática</span>
+          <h2>Veja como é fácil comprar na Inner</h2>
+          <VideoComoFunciona />
         </div>
       </section>
 
@@ -1169,6 +1203,24 @@ function Estilo() {
       .in-preco-tag b { font-size: 20px; font-weight: 900; }
 
       .in-secao { padding: 56px 0; }
+      .in-secao-video { padding-top: 8px; }
+      .in-estreito-video { max-width: 980px; }
+      .in-secao.in-secao-video h2 { margin-bottom: 22px; }
+      .in-video { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 22px; overflow: hidden; background: #f1ecfb; box-shadow: 0 24px 60px rgba(80,40,160,.18); border: 1px solid #ece6fb; }
+      .in-video video { display: block; width: 100%; height: 100%; object-fit: cover; background: #f1ecfb; }
+      .in-video-play { position: absolute; inset: 0; display: flex; flex-direction: row; align-items: flex-end; justify-content: flex-start; gap: 12px; border: 0; padding: 22px; cursor: pointer; background: linear-gradient(to top, rgba(27,16,64,.22), transparent 45%); -webkit-tap-highlight-color: transparent; }
+      .in-video-cta { display: flex; align-items: center; gap: 12px; }
+      .in-video-ico { display: flex; width: 76px; height: 76px; align-items: center; justify-content: center; border-radius: 999px; background: linear-gradient(135deg,#7b2ff7,#d6249f 60%,#ff7a45); box-shadow: 0 14px 34px rgba(214,36,159,.45); padding-left: 4px; transition: transform .15s; }
+      .in-video-play:active .in-video-ico { transform: scale(.94); }
+      .in-video-play b { font-size: 15px; font-weight: 700; color: #1b1040; background: rgba(255,255,255,.95); padding: 8px 16px; border-radius: 999px; box-shadow: 0 8px 20px rgba(27,16,64,.15); }
+      @media (max-width: 600px) {
+        .in-video { border-radius: 16px; }
+        .in-video-play { padding: 12px; }
+        .in-video-cta { gap: 8px; }
+        .in-video-ico { width: 52px; height: 52px; }
+        .in-video-ico svg { width: 24px; height: 24px; }
+        .in-video-play b { font-size: 12px; padding: 5px 12px; }
+      }
       .in-secao-alt { background: var(--in-suave); }
       .in-sobretitulo { font-size: 13px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--in-rosa); }
       .in-secao h2, .in-titulo-pagina { font-size: clamp(28px, 4vw, 40px); font-weight: 800; line-height: 1.1; margin: 8px 0 10px; letter-spacing: -.01em; }
