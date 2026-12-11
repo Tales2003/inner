@@ -1,0 +1,24 @@
+# marca: Alguns modelos (Gemini Lite) escrevem a chamada
+--- index_v47.ts	2026-12-11 10:01:05.670792400 -0300
++++ index.ts	2026-12-11 10:01:05.710542646 -0300
+@@ -1408,7 +1408,19 @@
+       }
+       continue;
+     }
+-    const texto = (msg.content ?? "").trim();
++    let texto = (msg.content ?? "").trim();
++    // Alguns modelos (Gemini Lite) escrevem a chamada da ferramenta como texto, ex.: %{ "atalho": "viralize" }.
++    // Envia o material de verdade e tira esse trecho da mensagem do cliente.
++    const RE_ATALHO = /%?\{\s*"atalho"\s*:\s*"\/?([\w-]+)"\s*\}/g;
++    const falsos = [...new Set([...texto.matchAll(RE_ATALHO)].map((m) => m[1].toLowerCase()))];
++    for (const a of falsos) {
++      const resultado: any = await executarFerramenta(canal, tel, "enviar_material", { atalho: a });
++      if (resultado?.ok) enviouMaterial = true;
++      await log("ferramenta", "enviar_material", tel, JSON.stringify({ atalho: a, via: "texto" }), resultado);
++    }
++    if (falsos.length) texto = texto.replace(RE_ATALHO, "");
++    // Qualquer outro bloco de código ou JSON solto (chamada de ferramenta escrita como texto) não vai para o cliente
++    texto = texto.replace(/%\{[\s\S]*?\}/g, "").replace(/^\s*\{\s*"[a-z_]+"\s*:[\s\S]*?\}\s*$/gim, "").replace(/\n{3,}/g, "\n\n").trim();
+     const novos = new Set(extrairHoras(texto).filter((h) => !permitidos.has(h)));
+     if (comAgenda && !consultou && !cobrado && novos.size >= 2) {
+       cobrado = true;
