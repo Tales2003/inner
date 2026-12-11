@@ -2716,7 +2716,86 @@ type DadosCom = {
   por_numero?: Record<string, ParteNumeroCom>;
   vendas?: VendaCom[];
   compras_lead?: ComprasLead;
+  leads_periodo?: (LeadCom & { comprou_total?: number | null })[];
+  compradores_periodo?: Comprador[];
 };
+type Comprador = { tel: string; nome: string | null; instagram: string | null; numero_id: string | null; compras: number; valor: number; ultima_em: string; whatsapp: boolean; loja: boolean; chegou_no_periodo: boolean | null };
+
+// Listas que abrem na aba Comercial: quem chegou e quem comprou no período escolhido
+function quandoCurto(iso: string, umDia: boolean) {
+  return umDia ? horaCurta(iso) : `${new Date(iso).toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' })} ${horaCurta(iso)}`;
+}
+function ListasDoPeriodo({ chegaram, compraram, umDia, rotulo, onAbrirConversa, nomeNumero, varios }: {
+  chegaram: (LeadCom & { comprou_total?: number | null })[]; compraram: Comprador[]; umDia: boolean; rotulo: string;
+  onAbrirConversa: (tel: string) => void; nomeNumero: (id: string | null | undefined) => string; varios: boolean;
+}) {
+  const [busca, setBusca] = useState('');
+  const filtra = <T extends { tel: string; nome: string | null; instagram: string | null }>(l: T[]) => {
+    const q = busca.trim().toLowerCase().replace(/^@/, '');
+    if (!q) return l;
+    const dq = q.replace(/\D/g, '');
+    return l.filter((x) => (x.nome ?? '').toLowerCase().includes(q) || (x.instagram ?? '').toLowerCase().includes(q) || (dq.length >= 3 && x.tel.includes(dq)));
+  };
+  const a = filtra(chegaram), b = filtra(compraram);
+  const totalComprado = compraram.reduce((s, x) => s + Number(x.valor || 0), 0);
+  const quem = (x: { tel: string; nome: string | null; instagram: string | null }) => (
+    <span className="com-lista-quem">
+      <b>{x.nome || formatarTel(x.tel)}</b>
+      <small>{[x.nome ? formatarTel(x.tel) : null, x.instagram ? `@${x.instagram.replace(/^@/, '')}` : null].filter(Boolean).join(' · ')}</small>
+    </span>
+  );
+  const campoBusca = (chegaram.length + compraram.length > 8) && (
+    <input className="com-lista-busca" placeholder="Buscar nome, @ ou número" value={busca} onChange={(e) => setBusca(e.target.value)} />
+  );
+  return (
+    <>
+      <details className="com2-mais">
+        <summary>Clientes que chegaram {rotulo} ({numero(chegaram.length)})</summary>
+        {campoBusca}
+        {!a.length ? <p className="dsp-nota">Ninguém chegou nesse período.</p> : (
+          <div className="com-lista">
+            {a.map((x) => {
+              const et = etapaInfo(x.etapa);
+              return (
+                <button key={x.tel} className="com-lista-linha" onClick={() => onAbrirConversa(x.tel)} title="Abrir a conversa">
+                  {quem(x)}
+                  <span className="com-lista-tags">
+                    {x.de_anuncio && <i className="com-tag">Anúncio</i>}
+                    {varios && <i className="com-tag cinza">{nomeNumero(x.numero_id)}</i>}
+                    <i className="com-tag" style={{ background: `${et.cor}1f`, color: et.cor }}>{et.curto}</i>
+                    {x.comprou_total ? <i className="com-tag verde">Comprou {din(Number(x.comprou_total))}</i> : null}
+                  </span>
+                  <span className="com-lista-hora">{quandoCurto(x.em, umDia)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </details>
+      <details className="com2-mais">
+        <summary>Clientes que compraram {rotulo} ({numero(compraram.length)}{totalComprado ? ` · ${din(totalComprado)}` : ''})</summary>
+        {campoBusca}
+        {!b.length ? <p className="dsp-nota">Ninguém comprou nesse período.</p> : (
+          <div className="com-lista">
+            {b.map((x) => (
+              <button key={x.tel} className="com-lista-linha" onClick={() => onAbrirConversa(x.tel)} title="Abrir a conversa">
+                {quem(x)}
+                <span className="com-lista-tags">
+                  {x.whatsapp && <i className="com-tag">WhatsApp</i>}
+                  {x.loja && <i className="com-tag cinza">Loja</i>}
+                  {varios && x.numero_id && <i className="com-tag cinza">{nomeNumero(x.numero_id)}</i>}
+                  {x.chegou_no_periodo === false && <i className="com-tag roxo">Cliente antigo</i>}
+                  <i className="com-tag verde">{x.compras > 1 ? `${x.compras} compras · ` : ''}{din(Number(x.valor))}</i>
+                </span>
+                <span className="com-lista-hora">{quandoCurto(x.ultima_em, umDia)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </details>
+    </>
+  );
+}
 
 type FollowExtra = { etapa: string; numero_id: string | null; enviados: number; leads: number; responderam: number; compraram: number; vendas: number; valor: number };
 type DiaExtra = {
@@ -3016,6 +3095,16 @@ function AbaComercial({ senha, onErro, onAbrirConversa, numeros }: {
               <section className="adm-bloco com2-graf"><h4>Faturamento por dia</h4><GraficoColunas pontos={serieFat} formato={din} /></section>
               <section className="adm-bloco com2-graf"><h4>Leads por dia</h4><GraficoColunas pontos={serieLeads} formato={(x) => numero(x)} cor="var(--gr-cor2)" /></section>
             </div>
+
+            <ListasDoPeriodo
+              chegaram={(dados.leads_periodo ?? dados.leads_hoje).filter((l) => !parte || (l.numero_id ?? numeroPadrao) === numeroSel)}
+              compraram={(dados.compradores_periodo ?? []).filter((c) => !parte || (c.whatsapp && (c.numero_id ?? numeroPadrao) === numeroSel))}
+              umDia={ini === fim}
+              rotulo={ini === fim ? (ini === dados.hoje ? 'hoje' : `em ${dataCurta(ini)}`) : 'no período'}
+              onAbrirConversa={onAbrirConversa}
+              nomeNumero={nomeDoNumero}
+              varios={variosNumeros && !parte}
+            />
 
             {met && (
               <>
@@ -10679,6 +10768,20 @@ function Estilos() {
       .com2-card.ruim strong { color: #b42318; }
       .com2-graficos { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 12px; }
       .com2-graf h4, .com2 .adm-bloco h4 { margin: 0 0 8px; font-size: 13.5px; }
+      .com-lista { display: flex; flex-direction: column; max-height: 460px; overflow-y: auto; border-top: 1px solid var(--wa-borda); }
+      .com-lista-linha { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border: 0; border-bottom: 1px solid var(--wa-borda); background: none; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+      .com-lista-linha:hover { background: rgba(123,47,247,.05); }
+      .com-lista-quem { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+      .com-lista-quem b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .com-lista-quem small { font-size: 12px; opacity: .65; }
+      .com-lista-tags { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+      .com-tag { font-style: normal; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 10px; background: rgba(214,36,159,.1); color: #b01d82; white-space: nowrap; }
+      .com-tag.cinza { background: rgba(120,120,140,.12); color: #5c5870; }
+      .com-tag.verde { background: rgba(22,163,74,.12); color: #15803d; }
+      .com-tag.roxo { background: rgba(123,47,247,.12); color: #6d28d9; }
+      .com-lista-hora { flex: none; font-size: 12px; opacity: .6; min-width: 44px; text-align: right; }
+      .com-lista-busca { width: 100%; box-sizing: border-box; margin: 0 0 8px; padding: 8px 12px; border: 1px solid var(--wa-borda); border-radius: 10px; font: inherit; font-size: 14px; }
+      @media (max-width: 600px) { .com-lista-linha { flex-wrap: wrap; } .com-lista-quem { flex-basis: calc(100% - 100px); } .com-lista-tags { justify-content: flex-start; flex-basis: 100%; order: 3; } }
       .com2-mais { margin-top: 16px; background: #fff; border: 1px solid var(--wa-borda); border-radius: 14px; padding: 10px 14px; }
       .com2-mais summary { cursor: pointer; font-weight: 600; font-size: 14px; }
       .com2-mais[open] summary { margin-bottom: 10px; }
