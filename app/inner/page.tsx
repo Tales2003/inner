@@ -868,9 +868,10 @@ function PaginaPedido({ codigo, linkWhats }: { codigo: string; linkWhats: (t: st
     return () => clearInterval(t);
   }, [statusAtual, carregar]);
 
-  // Compra para o pixel: uma vez por pedido, só se o pagamento foi nas últimas 48h (mesmo event_id do servidor)
+  // Compra para o pixel: uma vez por pedido, só se o pagamento foi nas últimas 48h (mesmo event_id do servidor).
+  // Pedido do WhatsApp (aberto pelo botão "Acompanhar pedido") não conta aqui: essa venda já vai para a Meta pela conversão do WhatsApp.
   useEffect(() => {
-    if (!pedido || pedido.pagamento === 'teste' || !['pago', 'em_andamento', 'concluido'].includes(pedido.status)) return;
+    if (!pedido || pedido.pagamento === 'teste' || pedido.pagamento === 'whatsapp' || !['pago', 'em_andamento', 'concluido'].includes(pedido.status)) return;
     if (pedido.pago_em && Date.now() - new Date(pedido.pago_em).getTime() > 48 * 3600_000) return;
     const chave = `inner_px_${pedido.codigo}`;
     try { if (localStorage.getItem(chave)) return; localStorage.setItem(chave, '1'); } catch { /* sem storage */ }
