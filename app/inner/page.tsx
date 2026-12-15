@@ -62,8 +62,31 @@ async function api<T>(corpo: Record<string, unknown>): Promise<T> {
 }
 
 /* ===== Pixel da Meta (instalado em app/inner/layout.tsx) ===== */
+// Eventos do Google (GTM): o mesmo evento da Meta vai para o dataLayer no formato de e-commerce do GA4,
+// para o Google Ads usar como conversão (purchase com transaction_id evita contar a mesma venda duas vezes).
+const EVENTO_GOOGLE: Record<string, string> = { ViewContent: 'view_item', InitiateCheckout: 'begin_checkout', AddPaymentInfo: 'add_payment_info', Purchase: 'purchase' };
+function dl(nome: string, dados: Record<string, unknown> | undefined) {
+  const ev = EVENTO_GOOGLE[nome];
+  if (!ev) return;
+  try {
+    const w = window as unknown as { dataLayer?: unknown[] };
+    w.dataLayer = w.dataLayer || [];
+    const d = dados ?? {};
+    const valor = Number(d.value ?? 0) || 0;
+    w.dataLayer.push({ ecommerce: null });
+    w.dataLayer.push({
+      event: ev,
+      ecommerce: {
+        currency: 'BRL', value: valor,
+        ...(ev === 'purchase' && d.order_id ? { transaction_id: String(d.order_id) } : {}),
+        items: [{ item_name: String(d.content_name ?? 'Pedido'), item_category: String(d.content_category ?? ''), price: valor, quantity: 1 }],
+      },
+    });
+  } catch { /* sem GTM */ }
+}
 function px(...args: unknown[]) {
   try { (window as unknown as { fbq?: (...a: unknown[]) => void }).fbq?.(...args); } catch { /* pixel bloqueado */ }
+  if (args[0] === 'track' && typeof args[1] === 'string') dl(args[1], args[2] as Record<string, unknown> | undefined);
 }
 function cookie(nome: string) {
   try { return document.cookie.split('; ').find((c) => c.startsWith(nome + '='))?.split('=')[1] ?? ''; } catch { return ''; }
