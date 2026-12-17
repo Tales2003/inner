@@ -1080,6 +1080,51 @@ function FaixaCompra({ senha, tel, versao, onErro }: { senha: string; tel: strin
   );
 }
 
+/* ===== Terço Guiado: compra esperando a equipe conferir ===== */
+const TERCO_URL = API.replace(/\/painel\/?$/, '/terco');
+type CompraTerco = { id: number; produto: string; valor: number | string; email: string | null; motivo: string | null; comprovante: { url?: string } | null };
+function FaixaTerco({ senha, tel, versao, onErro }: { senha: string; tel: string; versao: number; onErro: (e: unknown) => void }) {
+  const [compra, setCompra] = useState<CompraTerco | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [aviso, setAviso] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
+  const carregar = useCallback(async () => {
+    try { setCompra((await chamar<{ pendente: CompraTerco | null }>(senha, { acao: 'pendente', tel }, TERCO_URL)).pendente); } catch { setCompra(null); }
+  }, [senha, tel]);
+  useEffect(() => { setCompra(null); setAviso(null); carregar(); }, [carregar]);
+  useEffect(() => { if (versao) carregar(); }, [versao, carregar]);
+  if (aviso && !compra) return <div className={`wa-faixa compra-faixa ${aviso.tipo}`}>{aviso.texto}</div>;
+  if (!compra) return null;
+  async function resolver(acao: 'aprovar' | 'recusar') {
+    if (!compra) return;
+    if (acao === 'recusar' && !window.confirm('Recusar este pagamento do Terço?')) return;
+    setOcupado(true);
+    try {
+      const r = await chamar<{ status?: string; mensagem_enviada?: boolean }>(senha, { acao, id: compra.id }, TERCO_URL);
+      setCompra(null);
+      setAviso(acao === 'recusar' ? { tipo: 'ok', texto: 'Pagamento recusado. Nenhum acesso foi liberado.' }
+        : r.status === 'pago' ? { tipo: 'ok', texto: 'Pagamento aprovado. Pedi o e-mail ao cliente para liberar o acesso.' }
+          : r.mensagem_enviada ? { tipo: 'ok', texto: 'Acesso liberado e enviado ao cliente.' }
+            : r.status === 'erro' ? { tipo: 'erro', texto: 'Aprovado, mas a API recusou a liberação. A conversa ficou como prioridade.' }
+              : { tipo: 'ok', texto: 'Aprovado. O acesso está sendo liberado.' });
+    } catch (e) {
+      const err = e as Error & { status?: number };
+      if (err.status === 401) onErro(e); else setAviso({ tipo: 'erro', texto: err.message });
+    } finally { setOcupado(false); }
+  }
+  return (
+    <div className="wa-faixa compra-faixa">
+      <span className="compra-pergunta">
+        <span>🙏 Conferir pagamento do Terço: <b>{reais(Number(compra.valor))}</b> ({compra.produto}){compra.email ? ` · ${compra.email}` : ' · sem e-mail ainda'}</span>
+        <small>{compra.motivo}{compra.comprovante?.url && <> <a href={compra.comprovante.url} target="_blank" rel="noreferrer">Ver comprovante</a></>}</small>
+      </span>
+      <span className="compra-botoes">
+        <button className="wa-botao-pri" disabled={ocupado} onClick={() => resolver('aprovar')}>{ocupado ? 'Enviando…' : 'Aprovar e liberar'}</button>
+        <button className="compra-nao" disabled={ocupado} onClick={() => resolver('recusar')}>Recusar</button>
+      </span>
+    </div>
+  );
+}
+
 /* ===== Acessos (senhas de Admin e Espectador), só o dono vê ===== */
 
 // "agora há pouco", "há 12 min", "hoje às 14:32", "ontem às 09:10" ou "03/11 às 18:05"
@@ -2258,6 +2303,55 @@ function AbaAds({ senha, onErro }: { senha: string; onErro: (e: unknown) => void
   );
 }
 
+/* ===== Faturamento separado por projeto (mesma chave Pix para todos) ===== */
+// Cada número pertence a um projeto, definido pela estratégia dele (aba Estratégias).
+// Projeto novo: acrescente uma linha aqui. Número sem regra e loja do site contam como Inner.
+const PROJETOS: { nome: string; regra: RegExp }[] = [{ nome: 'Terço Guiado', regra: /ter[cç]o/i }];
+const PROJETO_PADRAO = 'Inner';
+function projetoDaEstrategia(estrategia: string | null | undefined) {
+  return PROJETOS.find((p) => p.regra.test(estrategia ?? ''))?.nome ?? PROJETO_PADRAO;
+}
+function FaturamentoProjetos({ vendas, roi }: { vendas: VendaCom[]; roi: DadosRoi | null }) {
+  // Sem a lista de números não dá para saber o projeto: melhor avisar do que mostrar tudo como Inner
+  if (!roi) return <section className="adm-bloco"><h3>Faturamento por projeto</h3><p className="dsp-nota">Não consegui carregar os números agora. Toque em Atualizar.</p></section>;
+  const projeto = new Map(roi.numeros.map((n) => [n.numero_id, projetoDaEstrategia(n.estrategia)]));
+  const linhas = new Map([PROJETO_PADRAO, ...PROJETOS.map((p) => p.nome)].map((nome) => [nome, { nome, fat: 0, vendas: 0, ads: 0 }]));
+  for (const v of vendas) {
+    const l = linhas.get((v.numero_id && projeto.get(v.numero_id)) || PROJETO_PADRAO)!;
+    l.fat += Number(v.valor); l.vendas += Number(v.vendas);
+  }
+  let adsSemNumero = 0;
+  for (const n of roi.numeros) {
+    if (n.numero_id === '') adsSemNumero += Number(n.gasto_trafego);
+    else linhas.get(projeto.get(n.numero_id)!)!.ads += Number(n.gasto_trafego);
+  }
+  const lista = [...linhas.values()];
+  const fat = lista.reduce((a, l) => a + l.fat, 0);
+  const qtd = lista.reduce((a, l) => a + l.vendas, 0);
+  const ads = lista.reduce((a, l) => a + l.ads, 0) + adsSemNumero;
+  return (
+    <section className="adm-bloco">
+      <h3>Faturamento por projeto</h3>
+      <div className="fin-tabela-rolagem">
+        <table className="adm-tabela">
+          <thead><tr><th>Projeto</th><th>Faturamento</th><th>Vendas</th><th>Ticket médio</th><th>Anúncios</th></tr></thead>
+          <tbody>
+            {lista.map((l) => (
+              <tr key={l.nome}><td><b>{l.nome}</b></td><td className="fin-pos">{din(l.fat)}</td><td>{numero(l.vendas)}</td><td>{l.vendas ? din(l.fat / l.vendas) : ''}</td><td>{din(l.ads)}</td></tr>
+            ))}
+            {adsSemNumero > 0 && <tr><td>Anúncios sem número</td><td></td><td></td><td></td><td>{din(adsSemNumero)}</td></tr>}
+          </tbody>
+          <tfoot><tr><td>Total</td><td>{din(fat)}</td><td>{numero(qtd)}</td><td></td><td>{din(ads)}</td></tr></tfoot>
+        </table>
+      </div>
+      <p className="dsp-nota">
+        Soma as vendas registradas no sistema (WhatsApp e loja). Faturamento lançado à mão não entra aqui, porque não tem projeto.
+        {adsSemNumero > 0 ? ' Os anúncios sem número ainda não foram atribuídos a nenhum projeto.' : ''}
+      </p>
+    </section>
+  );
+}
+
 function AbaFinanceiro({ senha, onErro }: { senha: string; onErro: (e: unknown) => void }) {
   const [periodo, setPeriodo] = useState<Periodo>('7');
   const [outro, setOutro] = useState({ de: '', ate: '' });
@@ -2604,6 +2698,8 @@ function AbaFinanceiro({ senha, onErro }: { senha: string; onErro: (e: unknown) 
                 <small>{margem !== null ? `margem ${(margem * 100).toFixed(0)}%` : 'faturamento menos todos os custos'}{cpv !== null ? ` · custo por venda ${din(cpv)}` : ''}</small>
               </div>
             </div>
+
+            <FaturamentoProjetos vendas={vendasAuto} roi={roi} />
 
             <section className="adm-bloco">
               <h3>Dia a dia</h3>
@@ -9460,6 +9556,7 @@ export default function PainelPage() {
                       <SeletorEtapa atual={conversaAtual.etapa} onMudar={(e) => moverEtapa(conversaAtual.tel, e)} />
                     </div>
 
+                    <FaixaTerco senha={senha} tel={conversaAtual.tel} versao={compraVersao} onErro={tratarErro} />
                     <FaixaCompra senha={senha} tel={conversaAtual.tel} versao={compraVersao} onErro={tratarErro} />
 
                     {proximoTexto(conversaAtual) && (
