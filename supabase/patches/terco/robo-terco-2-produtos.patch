@@ -1,0 +1,12 @@
+# marca: Novena guiada), misericordia
+--- a/index.ts	2026-12-17 17:21:51.694901880 -0300
++++ b/index.ts	2026-12-17 17:21:51.707427850 -0300
+@@ -671,7 +671,7 @@
+ // ===== Terço Guiado: ferramentas próprias, sem fornecedor (função terco) =====
+ const TOOLS_TERCO = [
+   { type: "function", function: { name: "terco_pagamento", description: "Confere o comprovante que o cliente mandou e libera o acesso. Chame quando chegar a imagem ou o PDF do comprovante depois do Pix. Siga a instrucao devolvida.", parameters: { type: "object", properties: {
+-    produto: { type: "string", enum: ["santo-terco", "adicional"], description: "santo-terco na compra principal; adicional se ele está pagando o produto da oferta de pós-venda" },
++    produto: { type: "string", enum: ["santo-terco", "novena", "misericordia", "falecidos", "liturgia"], description: "santo-terco na compra principal; nas compras seguintes, o produto que ele aceitou: novena (Novena guiada), misericordia (Terço da Misericórdia), falecidos (Terço pelos falecidos) ou liturgia (Liturgia Diária)" },
+     email: { type: "string", description: "e-mail que o cliente escreveu nesta conversa, se já informou" } }, required: ["produto"] } } },
+   { type: "function", function: { name: "terco_email", description: "Registra o e-mail de quem já pagou, para liberar o acesso. Use o e-mail exatamente como o cliente escreveu.", parameters: { type: "object", properties: { email: { type: "string" } }, required: ["email"] } } },
+   { type: "function", function: { name: "terco_teste", description: "Libera o teste grátis (um terço completo) no e-mail informado por quem ainda não comprou. Só chame quando o cliente aceitar o teste e mandar o e-mail.", parameters: { type: "object", properties: { email: { type: "string" } }, required: ["email"] } } },

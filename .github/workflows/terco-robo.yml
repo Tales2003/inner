@@ -31,25 +31,40 @@ jobs:
         with:
           version: latest
 
-      - name: Baixa a função que está no ar
+      - name: Baixa as funções que estão no ar
         run: |
           mkdir -p /tmp/sb && cd /tmp/sb
           supabase init --force >/dev/null
           supabase functions download webhook-whatsapp --project-ref "$PROJETO" --use-api
+          supabase functions download terco --project-ref "$PROJETO" --use-api
 
+      # robo-*.patch vai para webhook-whatsapp; funcao-*.patch vai para terco.
+      # A primeira linha "# marca: texto" diz se o ajuste já está aplicado.
       - name: Aplica ou desfaz
         run: |
-          cd /tmp/sb/supabase/functions/webhook-whatsapp
-          P="$GITHUB_WORKSPACE/supabase/patches/terco/robo-terco.patch"
-          TEM=0; grep -qF 'TOOLS_TERCO' index.ts && TEM=1
-          if [ "$ACAO" = aplicar ] && [ "$TEM" = 0 ]; then
-            patch -p1 --forward --fuzz=0 --no-backup-if-mismatch < "$P"; echo "MUDOU=1" >> "$GITHUB_ENV"
-          elif [ "$ACAO" = desfazer ] && [ "$TEM" = 1 ]; then
-            patch -p1 -R --fuzz=0 --no-backup-if-mismatch < "$P"; echo "MUDOU=1" >> "$GITHUB_ENV"
-          else echo "Nada a mudar"; fi
+          for par in "robo webhook-whatsapp ROBO" "funcao terco FUNCAO"; do
+            set -- $par; cd "/tmp/sb/supabase/functions/$2"
+            lista="$(ls "$GITHUB_WORKSPACE"/supabase/patches/terco/$1-*.patch)"
+            [ "$ACAO" = desfazer ] && lista="$(echo "$lista" | tac)"
+            for p in $lista; do
+              marca="$(head -1 "$p" | sed -n 's/^# marca: //p')"; test -n "$marca"
+              if grep -qF "$marca" index.ts; then tem=1; else tem=0; fi
+              if [ "$ACAO" = aplicar ] && [ $tem = 0 ]; then
+                echo "Aplicando $(basename "$p")"; patch -p1 --forward --fuzz=0 --no-backup-if-mismatch < "$p"; echo "$3=1" >> "$GITHUB_ENV"
+              elif [ "$ACAO" = desfazer ] && [ $tem = 1 ]; then
+                echo "Desfazendo $(basename "$p")"; patch -p1 -R --fuzz=0 --no-backup-if-mismatch < "$p"; echo "$3=1" >> "$GITHUB_ENV"
+              fi
+            done
+          done
 
-      - name: Publica
-        if: env.MUDOU == '1'
+      - name: Publica a função do terço
+        if: env.FUNCAO == '1'
+        run: |
+          cd /tmp/sb
+          supabase functions deploy terco --project-ref "$PROJETO" --no-verify-jwt --use-api --yes
+
+      - name: Publica o robô
+        if: env.ROBO == '1'
         run: |
           cd /tmp/sb
           supabase functions deploy webhook-whatsapp --project-ref "$PROJETO" --no-verify-jwt --use-api --yes

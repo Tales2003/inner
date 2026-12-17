@@ -1,0 +1,136 @@
+# marca: terco_oferta_candidatos2
+--- a/index.ts	2026-12-17 17:21:51.725978400 -0300
++++ b/index.ts	2026-12-17 17:21:51.727320770 -0300
+@@ -21,13 +21,15 @@
+   const { data } = await db.from("config").select("chave,valor").in("chave", chaves);
+   return Object.fromEntries((data ?? []).map((r: any) => [r.chave, r.valor])) as Record<string, string>;
+ }
+-// config.terco = { auto, preco, minimo, oferta: { ativo, produto, nome, preco, minutos, de, ate } }
++// config.terco = { auto, preco, minimo, oferta: { ativo, minutos, de, ate, produtos: [{ codigo, nome, artigo, preco }] } }
++// A ordem de `produtos` é a ordem das ofertas: a próxima só sai depois que a anterior é comprada.
++type Item = { codigo: string; nome: string; artigo: string; preco: number };
+ async function regras() {
+   let j: any = {};
+   try { j = JSON.parse((await configs(["terco"])).terco ?? "{}"); } catch { /* padrão */ }
+   return {
+     auto: j.auto === true, preco: Number(j.preco ?? 9.9), minimo: Number(j.minimo ?? 6),
+-    oferta: { ativo: j.oferta?.ativo === true, produto: String(j.oferta?.produto ?? ""), nome: String(j.oferta?.nome ?? ""), preco: Number(j.oferta?.preco ?? 0), minutos: Number(j.oferta?.minutos ?? 15), de: Number(j.oferta?.de ?? 8), ate: Number(j.oferta?.ate ?? 21) },
++    oferta: { ativo: j.oferta?.ativo === true, produtos: (Array.isArray(j.oferta?.produtos) ? j.oferta.produtos : []).filter((i: any) => i?.codigo && i?.nome && Number(i?.preco) > 0).map((i: any) => ({ codigo: String(i.codigo), nome: String(i.nome), artigo: String(i.artigo ?? "o"), preco: Number(i.preco) })) as Item[], minutos: Number(j.oferta?.minutos ?? 15), de: Number(j.oferta?.de ?? 8), ate: Number(j.oferta?.ate ?? 21) },
+   };
+ }
+ async function log(tipo: string, tel: string | null, texto: string | null, payload: unknown = {}) {
+@@ -192,8 +194,7 @@
+ async function pagamento(b: any) {
+   const R = await regras();
+   const tel = String(b.tel), numero_id = String(b.numero_id);
+-  if (b.produto === "adicional") b.produto = R.oferta.produto; // a IA só sabe que é o produto da oferta
+-  const bump = R.oferta.ativo && b.produto !== "santo-terco" && b.produto === R.oferta.produto;
++  const bump = R.oferta.produtos.find((i) => i.codigo === b.produto);
+   if (b.produto !== "santo-terco" && !bump) return { ok: false, instrucao: "Produto inválido. Chame marcar_prioridade explicando o que a pessoa comprou." };
+   const { data: antigas } = await db.from("terco_liberacoes").select("*").eq("tel", tel).eq("tipo", "compra").neq("status", "recusado").order("id", { ascending: false });
+   const ja = (antigas ?? []).find((x: Linha) => x.produto === b.produto);
+@@ -206,7 +207,7 @@
+   const arq = (msgs ?? []).map((m: any) => String(m.conteudo ?? "").match(/^\[midia:(image|document)\|([^|\]]+)\|/)).find((m: any) => m && !usados.has(m[2]));
+   if (!arq) return { ok: false, situacao: "sem_comprovante", instrucao: "Ainda não há comprovante novo na conversa. Peça com carinho a foto ou o PDF do comprovante." };
+ 
+-  const minimo = bump ? R.oferta.preco : R.minimo;
++  const minimo = bump ? bump.preco : R.minimo;
+   let comp: Linha = { url: arq[2] }, motivo: string | null;
+   try { comp = { ...(await lerComprovante(arq[2], arq[1])), url: arq[2] }; motivo = problema(comp, minimo); }
+   catch (e) { motivo = `Não consegui ler o comprovante: ${(e as Error).message}.`; }
+@@ -216,7 +217,7 @@
+   }
+   const { data: c } = await db.from("contatos").select("nome").eq("tel", tel).maybeSingle();
+   const lido = Number(comp.valor);
+-  const valor = comp.valor != null && Number.isFinite(lido) && lido > 0 ? lido : bump ? R.oferta.preco : R.preco;
++  const valor = comp.valor != null && Number.isFinite(lido) && lido > 0 ? lido : bump ? bump.preco : R.preco;
+   const linha = { tipo: "compra", tel, numero_id, nome: c?.nome?.slice(0, 120) ?? null, email, produto: b.produto, valor, status: "conferir", comprovante: comp, motivo: motivo ?? (R.auto ? null : "Aprovação automática desligada.") };
+   let { data: nova, error } = await db.from("terco_liberacoes").insert(linha).select("*").single();
+   if (error?.code === "23505") { // mesmo Pix ou arquivo em outra compra
+@@ -257,27 +258,71 @@
+ }
+ 
+ // ===== Order bump =====
++// 1ª oferta: 15 min de conversa parada depois que a pessoa abriu o app. As próximas: 15 min depois de comprar a anterior.
+ async function rodarOferta() {
+   const { oferta: o } = await regras();
+-  if (!o.ativo || !o.produto || !o.nome || !(o.preco > 0)) return 0;
++  if (!o.ativo || !o.produtos.length) return 0;
+   const hora = new Date(Date.now() - 3 * 3600_000).getUTCHours();
+   if (hora < o.de || hora >= o.ate) return 0;
+-  const { data, error } = await db.rpc("terco_oferta_candidatos", { p_min: o.minutos, p_produto: o.produto });
++  const { data, error } = await db.rpc("terco_oferta_candidatos2", { p_min: o.minutos });
+   if (error) throw new Error(error.message);
+   let n = 0;
+   for (const c of data ?? []) {
++    // A API diz o que a pessoa ainda não tem (ela pode ter comprado pelo site)
++    const { http, j } = await chamarApi(`/acessos/terco-${c.id}`);
++    if (http !== 200 || !Array.isArray(j?.pode_oferecer)) { await log("api_erro", c.tel, `oferta ${c.id}`, { http, codigo: j?.codigo ?? null }); continue; }
++    const livres = new Set(j.pode_oferecer.map((i: any) => String(i?.codigo)));
++    // Nunca repete o que já foi comprado ou oferecido aqui, mesmo que a lista da API venha atrasada
++    const { data: antes } = await db.from("terco_liberacoes").select("produto,oferta_produto").eq("tel", c.tel).eq("tipo", "compra").neq("status", "recusado");
++    const vistos = new Set((antes ?? []).flatMap((x: Linha) => [x.produto, x.oferta_produto]));
++    const item = o.produtos.find((i) => livres.has(i.codigo) && !vistos.has(i.codigo));
+     // marca antes de enviar, para nunca sair duas vezes
+-    const { data: vez } = await db.from("terco_liberacoes").update({ oferta_em: agora() }).eq("id", c.id).is("oferta_em", null).select("id");
+-    if (!vez?.length) continue;
+-    const r = await enviar(c.numero_id, c.tel, `Oi! Se você quiser complementar suas orações, tem também o conteúdo *${o.nome}*, por *${reais(o.preco)}*, pagamento único. 🙏\n\nQuer que eu acrescente no seu acesso?`);
+-    await log(r.ok ? "oferta" : "erro_oferta", c.tel, r.erro, { id: c.id });
++    const { data: vez } = await db.from("terco_liberacoes").update({ oferta_em: agora(), oferta_produto: item?.codigo ?? null }).eq("id", c.id).is("oferta_em", null).select("id");
++    if (!vez?.length || !item) continue;
++    const abre = c.produto === "santo-terco" ? "Oi! Se você quiser complementar suas orações, tem também" : "Que alegria ter você rezando com a gente! 🙏 Se quiser continuar, tem também";
++    const r = await enviar(c.numero_id, c.tel, `${abre} ${item.artigo} *${item.nome}*, por *${reais(item.preco)}*, pagamento único.\n\nQuer que eu acrescente no seu acesso? 😊`);
++    await log(r.ok ? "oferta" : "erro_oferta", c.tel, item.codigo, { id: c.id, erro: r.erro });
+     if (r.ok) n++;
+   }
+   return n;
+ }
+ 
++// ===== Aviso de primeiro acesso (webhook do Terço Guiado) =====
++async function sha(t: string) {
++  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join("");
++}
++// Cadastra o endereço na API. Só o hash do segredo é guardado, e ele nunca sai desta função.
++async function cadastrarWebhook() {
++  const chave = Deno.env.get("TERCO_GUIADO_API_KEY");
++  if (!chave) return { ok: false, erro: "Falta a chave." };
++  const url = `${Deno.env.get("SUPABASE_URL")}/functions/v1/terco?aviso=1`;
++  const r = await fetch(`${API}/webhook`, { method: "PUT", headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" }, body: JSON.stringify({ url }), signal: AbortSignal.timeout(30_000) });
++  const j = await r.json().catch(() => ({}));
++  if (!r.ok || !j?.segredo) return { ok: false, http: r.status, codigo: j?.codigo ?? null, erro: j?.erro ?? null };
++  const { error } = await db.from("config").upsert({ chave: "terco_webhook_hash", valor: await sha(String(j.segredo)) }, { onConflict: "chave" });
++  return { ok: !error, url: j.url };
++}
++async function receberAviso(req: Request) {
++  const { terco_webhook_hash: certo } = await configs(["terco_webhook_hash"]);
++  const veio = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
++  if (!certo || !veio || (await sha(veio)) !== certo) return json({ erro: "não autorizado" }, 401);
++  const b: any = await req.json().catch(() => ({}));
++  if (b.teste === true || b.evento !== "primeiro_acesso") { await log("aviso_teste", null, String(b.evento ?? "")); return json({ ok: true }); }
++  const quando = Number.isFinite(Date.parse(b.acessou_em)) ? new Date(b.acessou_em).toISOString() : agora();
++  const id = Number(String(b.pedido_id ?? "").match(/^terco-(\d+)$/)?.[1]);
++  let q = db.from("terco_liberacoes").update({ primeiro_acesso_em: quando, atualizado_em: agora() }).is("primeiro_acesso_em", null);
++  if (b.tipo === "acesso" && id) q = q.eq("id", id);
++  else if (b.tipo === "teste" && b.email) q = q.eq("tipo", "teste").eq("email", String(b.email).toLowerCase());
++  else return json({ ok: true });
++  const { data, error } = await q.select("id,tel");
++  if (error) return json({ erro: "tente de novo" }, 500); // a API repete o aviso
++  if (data?.length) await log("primeiro_acesso", data[0].tel, `${b.tipo} ${data[0].id}`);
++  return json({ ok: true });
++}
++
+ Deno.serve(async (req: Request) => {
+   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
++  if (new URL(req.url).searchParams.get("aviso")) return await receberAviso(req);
+   const s = await configs(["painel_senha", "painel_senha_admin"]);
+   const senha = req.headers.get("x-painel-senha") ?? "";
+   const papel = senha && senha === s.painel_senha ? "dono" : senha && senha === s.painel_senha_admin ? "admin" : null;
+@@ -307,6 +352,8 @@
+     if (b.acao === "email") return json(await guardarEmail(b));
+     if (b.acao === "teste") return json(await teste(b));
+     if (b.acao === "produtos") { const { http, j } = await chamarApi("/produtos"); return json({ http, ...j }); }
++    if (b.acao === "webhook_cadastrar") return json(await cadastrarWebhook());
++    if (b.acao === "webhook_testar") { const { http, j } = await chamarApi("/webhook/teste", {}); return json({ http, entregue: j?.entregue ?? null, resposta_http: j?.resposta_http ?? null, detalhe: j?.detalhe ?? j?.erro ?? null }); }
+     if (b.acao === "rodar") return json({ fila: (await rodarFila()).length, ofertas: await rodarOferta() });
+     return json({ erro: "Ação desconhecida" }, 400);
+   } catch (e) {
