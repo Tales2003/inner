@@ -1,0 +1,44 @@
+# Terço Guiado (Inner 12): o primeiro follow próprio do número sai em 90 minutos, e não em 2 horas.
+# Baixa a função followup que está no ar, troca só esses dois trechos e publica. Nenhum segredo fica no repositório.
+# Precisa do segredo SUPABASE_ACCESS_TOKEN em Settings > Secrets and variables > Actions.
+name: Terço, follow em 90 minutos
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/terco-followup.yml
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJETO: cpekajyfxpnwbwooklgd
+    steps:
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Baixa a função que está no ar
+        run: |
+          mkdir -p /tmp/sb && cd /tmp/sb
+          supabase init --force >/dev/null
+          supabase functions download followup --project-ref "$PROJETO" --use-api
+
+      - name: Troca 2 horas por 90 minutos
+        run: |
+          cd /tmp/sb/supabase/functions/followup
+          if grep -qF '[[1, 90, 1140], [2, 1200, 1430]]' index.ts; then echo "Já aplicado"; exit 0; fi
+          test "$(grep -cF '[[1, 120, 1140], [2, 1200, 1430]]' index.ts)" = 1
+          test "$(grep -cF '"o de 2 horas"' index.ts)" = 1
+          sed -i 's/\[\[1, 120, 1140\], \[2, 1200, 1430\]\]/[[1, 90, 1140], [2, 1200, 1430]]/; s/"o de 2 horas"/"o de 90 minutos"/' index.ts
+          grep -qF '[[1, 90, 1140], [2, 1200, 1430]]' index.ts
+          echo "MUDOU=1" >> "$GITHUB_ENV"
+
+      - name: Publica
+        if: env.MUDOU == '1'
+        run: |
+          cd /tmp/sb
+          supabase functions deploy followup --project-ref "$PROJETO" --no-verify-jwt --use-api --yes

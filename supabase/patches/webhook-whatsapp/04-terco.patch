@@ -1,0 +1,139 @@
+# marca: TOOLS_TERCO
+--- a/index.ts	2026-12-17 17:00:35.967488214 -0300
++++ b/index.ts	2026-12-17 17:00:35.968044158 -0300
+@@ -489,10 +489,10 @@
+ 
+ // ===== Pagamento percebido pela IA: vira pedido para a equipe aprovar no painel =====
+ // Estratégia do número: prompt e pacotes próprios (vazio = segue o geral)
+-type Estrategia = { prompt_regras: string | null; pacotes: string[] | null };
++type Estrategia = { prompt_regras: string | null; pacotes: string[] | null; terco?: boolean };
+ async function estrategiaDo(phoneId: string): Promise<Estrategia> {
+-  const { data } = await db.from("numeros").select("prompt_regras,pacotes").eq("phone_number_id", phoneId).maybeSingle();
+-  return { prompt_regras: data?.prompt_regras?.trim() ? data.prompt_regras : null, pacotes: data?.pacotes?.length ? data.pacotes : null };
++  const { data } = await db.from("numeros").select("prompt_regras,pacotes,estrategia").eq("phone_number_id", phoneId).maybeSingle();
++  return { terco: /ter[cç]o/i.test(data?.estrategia ?? ""), prompt_regras: data?.prompt_regras?.trim() ? data.prompt_regras : null, pacotes: data?.pacotes?.length ? data.pacotes : null };
+ }
+ type PacoteWhats = { nome: string; preco: number; itens: { nome: string; quantidade: number }[] };
+ async function pacotesDoNumero(est: Estrategia): Promise<PacoteWhats[]> {
+@@ -668,7 +668,28 @@
+ 
+ // ===== IA pausada: continua lendo a conversa só para perceber pagamento =====
+ // Quando a equipe assume a conversa, a IA não responde, mas se o cliente pagar ela cria o pedido para aprovação.
++// ===== Terço Guiado: ferramentas próprias, sem fornecedor (função terco) =====
++const TOOLS_TERCO = [
++  { type: "function", function: { name: "terco_pagamento", description: "Confere o comprovante que o cliente mandou e libera o acesso. Chame quando chegar a imagem ou o PDF do comprovante depois do Pix. Siga a instrucao devolvida.", parameters: { type: "object", properties: {
++    produto: { type: "string", enum: ["santo-terco", "adicional"], description: "santo-terco na compra principal; adicional se ele está pagando o produto da oferta de pós-venda" },
++    email: { type: "string", description: "e-mail que o cliente escreveu nesta conversa, se já informou" } }, required: ["produto"] } } },
++  { type: "function", function: { name: "terco_email", description: "Registra o e-mail de quem já pagou, para liberar o acesso. Use o e-mail exatamente como o cliente escreveu.", parameters: { type: "object", properties: { email: { type: "string" } }, required: ["email"] } } },
++  { type: "function", function: { name: "terco_teste", description: "Libera o teste grátis (um terço completo) no e-mail informado por quem ainda não comprou. Só chame quando o cliente aceitar o teste e mandar o e-mail.", parameters: { type: "object", properties: { email: { type: "string" } }, required: ["email"] } } },
++];
++async function chamarTerco(canal: Canal, tel: string, acao: string, args: any) {
++  try {
++    const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/terco`, {
++      method: "POST", headers: { "Content-Type": "application/json", "x-painel-senha": (await getConfig("painel_senha")) ?? "" },
++      body: JSON.stringify({ acao, tel, numero_id: canal.phoneId, produto: args?.produto, email: args?.email }), signal: AbortSignal.timeout(110_000),
++    });
++    const j = await r.json();
++    if (j?.instrucao) return j;
++  } catch (_) { /* cai no aviso abaixo */ }
++  return { ok: false, instrucao: "Não deu para concluir agora. Diga que a equipe vai conferir e chame marcar_prioridade. Não peça novo pagamento." };
++}
++
+ async function vigiarPagamento(canal: Canal, tel: string, recebido: string) {
++  if ((await estrategiaDo(canal.phoneId)).terco) return; // no Terço, com a IA pausada, quem confere é a equipe
+   const midia = /^\[midia:(image|document)\||^\[(image|document)\]/.test(recebido);
+   const fala = /(pag[ou]|paguei|pix|comprovante|transfer|enviei|mandei|caiu|t[aá] feito|fiz o)/i.test(recebido);
+   if (!midia && !fala) return;
+@@ -908,7 +929,10 @@
+     case "registrar_pagamento": return await registrarPagamento(tel, args);
+     case "corrigir_link_pedido": return await corrigirLinkPedido(tel, args);
+     case "reenviar_pedido_cancelado": return await reenviarPedidoCancelado(tel, args);
+-    case "marcar_prioridade": return await marcarPrioridade(tel, args);
++    case "terco_pagamento": return await chamarTerco(canal, tel, "pagamento", args);
++    case "terco_email": return await chamarTerco(canal, tel, "email", args);
++    case "terco_teste": return await chamarTerco(canal, tel, "teste", args);
++    case "marcar_prioridade": return await marcarPrioridade(tel, args, (await estrategiaDo(canal.phoneId)).terco);
+     case "registrar_reposicao": return await registrarReposicao(canal, tel, args);
+     default: return { erro: "ferramenta desconhecida" };
+   }
+@@ -988,9 +1012,9 @@
+ const RE_REPOS = /reposi|refil/i;
+ const RE_NAO_CHEGOU = /n[aã]o (recebeu|chegou|chegaram|foi entregue|entregou|est[aã]o sendo entregue)|sem (entrega|avan[cç]o)|n[aã]o houve entrada/i;
+ const ehReposicao = (m: string) => RE_QUEDA.test(m) || (RE_REPOS.test(m) && !RE_NAO_CHEGOU.test(m));
+-async function marcarPrioridade(tel: string, a: any) {
++async function marcarPrioridade(tel: string, a: any, terco = false) {
+   const motivo = String(a?.motivo ?? "").trim().slice(0, 400) || "A IA achou algo estranho nesta conversa.";
+-  if (ehReposicao(motivo)) {
++  if (!terco && ehReposicao(motivo)) {
+     await log("pedido", "prioridade_reposicao_bloqueada", tel, motivo, {});
+     return { ok: false, aviso: "Queda ou reposição NÃO vai para prioridade. Se ainda não registrou, chame registrar_reposicao com o pedido certo (peça o código IN... se não souber qual é). Se já existe reposição aberta, diga que a equipe já está conferindo e que a reposição é feita em até 24 horas. Não diga ao cliente que marcou prioridade." };
+   }
+@@ -1203,10 +1227,10 @@
+ async function promptSistema(comAgenda: boolean, lead: { nome?: string | null; instagram?: string | null; etapa?: string | null }, materiais: Material[], est: Estrategia, pacs: PacoteWhats[], blocoCliente = "") {
+   const regras = est.prompt_regras ?? (await getConfig("prompt_regras")) ?? REGRAS_PADRAO;
+   // Número com pacotes escolhidos no painel: a tabela oficial dele vai junto e vale sobre as regras
+-  const blocoPacotes = est.pacotes && pacs.length
++  const blocoPacotes = !est.terco && est.pacotes && pacs.length
+     ? `\nPACOTES DESTE NÚMERO (tabela oficial; se as regras acima citarem outros pacotes, preços ou quantidades, vale esta tabela)\n${tabelaPacotes(pacs)}\nAo registrar pagamento, use exatamente estes nomes de pacote.\n`
+     : "";
+-  const nome = ((await getConfig("nome_negocio")) ?? "").trim() || NOME_PADRAO;
++  const nome = est.terco ? "Terço Guiado" : ((await getConfig("nome_negocio")) ?? "").trim() || NOME_PADRAO;
+   const agora = new Date();
+   const dadosLead = [
+     lead.nome ? `Nome: ${lead.nome}` : null,
+@@ -1238,7 +1262,7 @@
+ Mensagens no histórico marcadas com [Equipe] foram escritas por uma pessoa da equipe. Respeite o que ela combinou com o cliente e nunca escreva essa marcação.
+ O cliente pode mandar várias mensagens seguidas: leia todas as que ainda não foram respondidas e responda tudo de uma vez.
+ Nunca use travessão nem hífen como separador.
+-${blocoPrioridade}${blocoReposicao}`;
++${est.terco ? "\nCHAT PRIORIDADE\nSe algo precisar de uma pessoa da equipe (dificuldade de acesso que você não resolveu, reclamação, reembolso, pagamento estranho ou alguém que contou uma perda), chame marcar_prioridade com o motivo e continue atendendo." : blocoPrioridade + blocoReposicao}`;
+ 
+   if (!comAgenda) {
+     // Ordem pensada para o cache da OpenAI: tudo que é fixo vem primeiro (sai 10x mais barato quando repete);
+@@ -1414,7 +1438,7 @@
+   const materiais = await listarMateriais();
+   const est = await estrategiaDo(canal.phoneId);
+   const pacs = await pacotesDoNumero(est);
+-  const tools = [...(comAgenda ? TOOLS : []), ...(materiais.length ? [TOOL_MATERIAL] : []), TOOL_POTENCIAL, toolPagamento(pacs.map((p) => p.nome)), TOOL_CORRIGIR_LINK, TOOL_REENVIAR_CANCELADO, TOOL_PRIORIDADE, TOOL_REPOSICAO];
++  const tools = est.terco ? [...(materiais.length ? [TOOL_MATERIAL] : []), TOOL_POTENCIAL, ...TOOLS_TERCO, TOOL_PRIORIDADE] : [...(comAgenda ? TOOLS : []), ...(materiais.length ? [TOOL_MATERIAL] : []), TOOL_POTENCIAL, toolPagamento(pacs.map((p) => p.nome)), TOOL_CORRIGIR_LINK, TOOL_REENVIAR_CANCELADO, TOOL_PRIORIDADE, TOOL_REPOSICAO];
+   const { data: hist } = await db.from("conversas").select("papel,origem,conteudo").eq("tel", tel)
+     .order("id", { ascending: false }).limit(HISTORICO);
+   const linhas = (hist ?? []).reverse();
+@@ -1434,7 +1458,7 @@
+   ]);
+ 
+   let blocoCliente = "";
+-  try { blocoCliente = await blocoOrigemEPedidos(tel); } catch (_) { /* segue sem */ }
++  try { if (!est.terco) blocoCliente = await blocoOrigemEPedidos(tel); } catch (_) { /* segue sem */ }
+   const messages: any[] = [{ role: "system", content: await promptSistema(comAgenda, lead ?? {}, materiais, est, pacs, blocoCliente) }, ...historico];
+   if (jaRespondeu) {
+     messages.push({ role: "system", content: "ATENÇÃO: o cliente mandou mensagem enquanto você ainda estava respondendo, e a sua resposta já foi enviada (é o que aparece depois das mensagens dele). Se a sua resposta já atendeu tudo (por exemplo, ele repetiu a mesma mensagem), responda exatamente NADA e mais nada. Se ficou algo sem resposta, responda só isso, sem repetir cumprimento, abertura, tabela ou materiais." });
+@@ -1453,8 +1477,8 @@
+   const pixPassado = arquivoPendente && linhas.some((h: any) => h.papel === "assistant" && (/chave pix/i.test(String(h.conteudo ?? "")) || String(h.conteudo ?? "").split("\n").some((l) => RE_LINHA_CHAVE_PIX.test(l))));
+   let semPedidoRecente = false;
+   if (pixPassado) {
+-    const { count } = await db.from("pedidos_fornecedor").select("id", { count: "exact", head: true })
+-      .in("tel", variantesTel(tel)).neq("status", "recusado").gte("criado_em", new Date(Date.now() - 6 * 3600_000).toISOString());
++    const { count } = await db.from(est.terco ? "terco_liberacoes" : "pedidos_fornecedor").select("id", { count: "exact", head: true })
++      .in("tel", variantesTel(tel)).neq("status", "recusado").neq(est.terco ? "tipo" : "status", est.terco ? "teste" : "recusado").gte("criado_em", new Date(Date.now() - 6 * 3600_000).toISOString());
+     semPedidoRecente = (count ?? 0) === 0;
+   }
+   const estadoIA: { preferida?: number | null; chave?: string; modelo?: string } = {};
+@@ -1469,7 +1493,7 @@
+         const resultado: any = await executarFerramenta(canal, tel, tc.function.name, args);
+         if (tc.function.name === "enviar_material" && resultado?.ok) enviouMaterial = true;
+         if (tc.function.name === "registrar_pagamento" && resultado?.aprovado_na_hora) aprovadoNaHora = true;
+-        if (tc.function.name === "registrar_pagamento" && resultado?.ok) registrou = true;
++        if (["registrar_pagamento", "terco_pagamento"].includes(tc.function.name) && resultado?.ok) registrou = true;
+         await log("ferramenta", tc.function.name, tel, JSON.stringify(args), resultado);
+         messages.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(resultado) });
+       }
+@@ -1491,7 +1515,7 @@
+       cobradoComprovante = true;
+       await log("trava", "comprovante_sem_registro", tel, texto, {});
+       messages.push({ role: "assistant", content: texto });
+-      messages.push({ role: "system", content: "ATENÇÃO: o cliente mandou uma imagem ou PDF depois de receber o Pix e ainda NÃO existe pedido registrado. Essa sua resposta NÃO foi enviada. Se for (ou puder ser) o comprovante do pagamento, chame AGORA registrar_pagamento com o pacote combinado, o link do post (se ele já mandou) e o valor, e só depois escreva a resposta ao cliente. Só não chame se tiver CERTEZA de que o arquivo não é comprovante (por exemplo, um print do perfil ou de um post); nesse caso, repita a resposta." });
++      messages.push({ role: "system", content: est.terco ? "ATENÇÃO: o cliente mandou uma imagem ou PDF depois de receber o Pix. Sua resposta NÃO foi enviada. Se puder ser o comprovante, chame AGORA terco_pagamento e só depois responda, seguindo a instrucao. Só não chame se tiver certeza de que é outra coisa." : "ATENÇÃO: o cliente mandou uma imagem ou PDF depois de receber o Pix e ainda NÃO existe pedido registrado. Essa sua resposta NÃO foi enviada. Se for (ou puder ser) o comprovante do pagamento, chame AGORA registrar_pagamento com o pacote combinado, o link do post (se ele já mandou) e o valor, e só depois escreva a resposta ao cliente. Só não chame se tiver CERTEZA de que o arquivo não é comprovante (por exemplo, um print do perfil ou de um post); nesse caso, repita a resposta." });
+       continue;
+     }
+     const partes = separarEnvios(texto);
