@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/terco-followup.yml
+      - supabase/patches/terco/followup-*
 
 jobs:
   publicar:
@@ -17,6 +18,7 @@ jobs:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       PROJETO: cpekajyfxpnwbwooklgd
     steps:
+      - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
           version: latest
@@ -36,6 +38,16 @@ jobs:
           sed -i 's/\[\[1, 120, 1140\], \[2, 1200, 1430\]\]/[[1, 90, 1140], [2, 1200, 1430]]/; s/"o de 2 horas"/"o de 90 minutos"/' index.ts
           grep -qF '[[1, 90, 1140], [2, 1200, 1430]]' index.ts
           echo "MUDOU=1" >> "$GITHUB_ENV"
+
+      - name: Rodada própria dos números do Terço
+        run: |
+          cd /tmp/sb/supabase/functions/followup
+          for p in "$GITHUB_WORKSPACE"/supabase/patches/terco/followup-*.patch; do
+            marca="$(head -1 "$p" | sed -n 's/^# marca: //p')"; test -n "$marca"
+            if grep -qF "$marca" index.ts; then echo "Já aplicado: $(basename "$p")"; continue; fi
+            patch -p1 --forward --fuzz=0 --no-backup-if-mismatch < "$p"
+            echo "MUDOU=1" >> "$GITHUB_ENV"
+          done
 
       - name: Publica
         if: env.MUDOU == '1'

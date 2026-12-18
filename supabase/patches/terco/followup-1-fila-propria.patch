@@ -1,0 +1,20 @@
+# marca: followup_candidatos_numeros
+--- a/index.ts
++++ b/index.ts
+@@ -400,6 +400,16 @@
+       await log("erro", c.tel, null, { erro: String(e), etapa: k });
+     }
+   }
++  // Números com follow próprio (Terço): rodada separada, para não ficarem atrás dos leads antigos da fila de 40
++  const idsProprios = (nums ?? []).filter((n: any) => proprio(n.phone_number_id) && ligado(n.phone_number_id)).map((n: any) => n.phone_number_id);
++  if (idsProprios.length) {
++    const vistos = new Set(((cands ?? []) as { tel: string }[]).map((x) => x.tel));
++    const { data: extra, error: e2 } = await db.rpc("followup_candidatos_numeros", { p_numeros: idsProprios, p_limite: 60 });
++    if (e2) await log("erro", null, "fila própria", { erro: e2.message });
++    for (const c of ((extra ?? []) as { tel: string; numero_id: string | null; minutos: number; etapa: number }[]).filter((x) => !vistos.has(x.tel))) {
++      await followProprio(c, porNumero.get(c.numero_id ?? PHONE_NUMBER_ID), feitos);
++    }
++  }
+   return { ativo: true, enviados: feitos };
+ }
+ 
