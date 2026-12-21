@@ -5710,6 +5710,7 @@ function NovoPedidoPersonalizado({ senha, telInicial, linkInicial, onFechar, onC
   onCriado: (r: { enviado?: boolean; status?: string; erro?: string | null }) => void; enviarDireto?: boolean;
 }) {
   const [itensPacotes, setItensPacotes] = useState<PacoteItemForn[] | null>(null);
+  const [pacotesEmUso, setPacotesEmUso] = useState<Set<string> | null>(null);
   const [categorias, setCategorias] = useState<CategoriaForn[]>([]);
   const [servicos, setServicos] = useState<ServicoForn[]>([]);
   const [tel, setTel] = useState(telInicial ?? '');
@@ -5743,6 +5744,11 @@ function NovoPedidoPersonalizado({ senha, telInicial, linkInicial, onFechar, onC
         const s = await chamar<{ servicos: ServicoForn[] }>(senha, { acao: 'servicos' }, FORNECEDOR_URL);
         setServicos(s.servicos);
       } catch { /* sem a lista, o nome do serviço só não aparece */ }
+      try {
+        // Só os pacotes que algum número ativo vende aparecem no atalho
+        const e = await chamar<DadosEstr>(senha, { acao: 'ler' }, ESTRATEGIAS_URL);
+        setPacotesEmUso(new Set(e.numeros.filter((n) => n.ativo !== false).flatMap((n) => n.pacotes ?? [])));
+      } catch { /* sem a lista, mostra todos */ }
     })();
   }, [senha]);
 
@@ -5755,7 +5761,7 @@ function NovoPedidoPersonalizado({ senha, telInicial, linkInicial, onFechar, onC
   const mudar = (k: number, campo: keyof LinhaPersonalizada, v: string | boolean) =>
     setLinhas((l) => l.map((x, j) => (j === k ? { ...x, [campo]: v } : x)));
   // Atalho: escolher um serviço que vendemos na loja (seguidores, stories, TikTok...) ou um pacote inteiro do WhatsApp
-  const nomesPacotes = Array.from(new Set((itensPacotes ?? []).map((i) => i.pacote)));
+  const nomesPacotes = Array.from(new Set((itensPacotes ?? []).map((i) => i.pacote))).filter((pn) => !pacotesEmUso?.size || pacotesEmUso.has(pn));
   const redes = Array.from(new Set(categorias.map((c) => c.rede)));
   function escolherAtalho(v: string) {
     if (v.startsWith('pac:')) {
