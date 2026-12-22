@@ -20,10 +20,11 @@ type Pedido = {
   codigo: string; rede: Rede; descricao: string; valor: number; status: string; link: string;
   criado_em: string; pago_em: string | null; concluido_em: string | null; pagamento: string;
   pix_copia_cola: string | null; pix_qr_base64: string | null; pendencia?: string | null;
+  preco_cheio?: number | null; desconto_indicacao?: number; credito_usado?: number;
   corrigir_link?: 'post' | 'perfil' | null; pode_confirmar?: boolean; conferencia?: 'conferindo' | 'revisao' | null; aviso?: string | null;
 };
 const COMENTARIO_MAX = 150; // mesmo limite da função loja
-type Tela = { tipo: 'inicio' } | { tipo: 'rede'; rede: Rede } | { tipo: 'pedido'; codigo: string } | { tipo: 'pedidos' } | { tipo: 'compra'; ref: string };
+type Tela = { tipo: 'inicio' } | { tipo: 'rede'; rede: Rede } | { tipo: 'pedido'; codigo: string } | { tipo: 'pedidos' } | { tipo: 'compra'; ref: string } | { tipo: 'indique' };
 
 const REDES: { id: Rede; nome: string; sigla: string; cor: string; frase: string }[] = [
   { id: 'instagram', nome: 'Instagram', sigla: 'IG', cor: 'linear-gradient(135deg,#7b2ff7,#d6249f 55%,#ff7a45)', frase: 'Engajamento, seguidores, curtidas e visualizações' },
@@ -92,6 +93,19 @@ function cookie(nome: string) {
   try { return document.cookie.split('; ').find((c) => c.startsWith(nome + '='))?.split('=')[1] ?? ''; } catch { return ''; }
 }
 
+/* ===== Programa de indicação: o código do amigo fica guardado 30 dias no navegador ===== */
+const CHAVE_INDICA = 'inner_indica';
+function guardarIndicacao(codigo: string) {
+  try { localStorage.setItem(CHAVE_INDICA, JSON.stringify({ codigo: codigo.toUpperCase(), em: Date.now() })); } catch { /* sem storage */ }
+}
+function codigoIndicacao(): string {
+  try {
+    const j = JSON.parse(localStorage.getItem(CHAVE_INDICA) ?? 'null');
+    if (j?.codigo && Date.now() - Number(j.em) < 30 * 86400_000) return String(j.codigo);
+  } catch { /* sem storage */ }
+  return '';
+}
+
 function lerHash(): Tela {
   // Link direto de serviço sem # (o WhatsApp da IA manda assim): ?servico=instagram-seguidores
   if (typeof window !== 'undefined' && !window.location.hash) {
@@ -108,13 +122,14 @@ function lerHash(): Tela {
   if (a === 'pedido' && b) return { tipo: 'pedido', codigo: b.toUpperCase() };
   if (a === 'pedidos') return { tipo: 'pedidos' };
   if (a === 'compra' && b) return { tipo: 'compra', ref: b.toLowerCase() };
+  if (a === 'indique') return { tipo: 'indique' };
   // Link do WhatsApp (aviso de compra confirmada): ?pedido=CODIGO
   const q = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('pedido') : null;
   if (!h && q && /^IN[A-Z0-9]{6}$/i.test(q)) return { tipo: 'pedido', codigo: q.toUpperCase() };
   return { tipo: 'inicio' };
 }
 function irPara(t: Tela) {
-  const h = t.tipo === 'rede' ? `#/${t.rede}` : t.tipo === 'pedido' ? `#/pedido/${t.codigo}` : t.tipo === 'pedidos' ? '#/pedidos' : t.tipo === 'compra' ? `#/compra/${t.ref}` : '#/';
+  const h = t.tipo === 'rede' ? `#/${t.rede}` : t.tipo === 'pedido' ? `#/pedido/${t.codigo}` : t.tipo === 'pedidos' ? '#/pedidos' : t.tipo === 'compra' ? `#/compra/${t.ref}` : t.tipo === 'indique' ? '#/indique' : '#/';
   if (window.location.hash !== h) window.location.hash = h;
   window.scrollTo({ top: 0 });
 }
@@ -163,6 +178,16 @@ export default function LojaInner() {
   const [comprando, setComprando] = useState<Pacote | null>(null);
   const [termos, setTermos] = useState(false);
   const [compras, setCompras] = useState<CompraRecente[]>([]);
+  // Chegou pelo link de indicação de um amigo (?indica=CODIGO): guarda o código e mostra o desconto
+  const [presente, setPresente] = useState<number | null>(null);
+  useEffect(() => {
+    const cod = new URLSearchParams(window.location.search).get('indica');
+    const atual = cod && /^[A-Za-z0-9]{4,10}$/.test(cod) ? cod.toUpperCase() : codigoIndicacao();
+    if (!atual) return;
+    api<{ valido: boolean; desconto_pct: number }>({ acao: 'indicacao_codigo', codigo: atual })
+      .then((r) => { if (r.valido) { if (cod) guardarIndicacao(atual); setPresente(r.desconto_pct); } })
+      .catch(() => {});
+  }, []);
   useEffect(() => {
     api<{ compras: CompraRecente[] }>({ acao: 'recentes' }).then((r) => setCompras(r.compras ?? [])).catch(() => {});
     // Último acesso de quem já comprou (identificado pelo WhatsApp usado na compra)
@@ -245,11 +270,15 @@ export default function LojaInner() {
             <a href="#/" onClick={(e) => { e.preventDefault(); irPara({ tipo: 'inicio' }); setTimeout(() => document.getElementById('servicos')?.scrollIntoView({ behavior: 'smooth' }), 50); }}>Serviços</a>
             <a href="#/" onClick={(e) => { e.preventDefault(); irPara({ tipo: 'inicio' }); setTimeout(() => document.getElementById('depoimentos')?.scrollIntoView({ behavior: 'smooth' }), 50); }}>Depoimentos</a>
             <a href="#/" onClick={(e) => { e.preventDefault(); irPara({ tipo: 'inicio' }); setTimeout(() => document.getElementById('duvidas')?.scrollIntoView({ behavior: 'smooth' }), 50); }}>Dúvidas</a>
+            <a href="#/indique">Indique e ganhe</a>
             <a href="#/pedidos" className="in-nav-pedidos">Meus pedidos</a>
           </nav>
         </div>
       </header>
 
+      {presente !== null && tela.tipo !== 'indique' && (
+        <div className="in-faixa-presente">🎁 Você chegou pela indicação de um amigo: <b>{presente}% de desconto</b> nas suas primeiras compras. O desconto aparece no checkout.</div>
+      )}
       <main>
         {erro && <div className="in-largura"><div className="in-alerta">{erro}</div></div>}
         {tela.tipo === 'inicio' && <Inicio pacotes={pacotes} onComprar={setComprando} />}
@@ -257,6 +286,7 @@ export default function LojaInner() {
         {tela.tipo === 'pedido' && <PaginaPedido codigo={tela.codigo} linkWhats={linkWhats} />}
         {tela.tipo === 'pedidos' && <MeusPedidos linkWhats={linkSuporte} />}
         {tela.tipo === 'compra' && <PaginaCompra refCompra={tela.ref} />}
+        {tela.tipo === 'indique' && <IndiqueGanhe />}
       </main>
 
       <footer className="in-rodape">
@@ -272,6 +302,7 @@ export default function LojaInner() {
           <div>
             <h4>Atendimento</h4>
             <a href="#/pedidos">Meus pedidos</a>
+            <a href="#/indique">Indique e ganhe</a>
             {whats && <a href={linkWhats('Olá! Vim pelo site da Inner.')} target="_blank" rel="noreferrer">WhatsApp</a>}
             <a href="https://www.instagram.com/inner_solucoes" target="_blank" rel="noreferrer">Instagram @inner_solucoes</a>
             <button className="in-link" onClick={() => setTermos(true)}>Termos e privacidade</button>
@@ -758,6 +789,20 @@ function Checkout({ pacote, onFechar, onTermos }: { pacote: Pacote; onFechar: ()
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
   const [comentarios, setComentarios] = useState('');
+  const [usarCredito, setUsarCredito] = useState(true);
+  const [preco, setPreco] = useState<PrecoCheckout | null>(null);
+  const indica = useMemo(() => codigoIndicacao(), []);
+  // Preço com desconto de indicação e crédito: recalcula quando o WhatsApp muda
+  useEffect(() => {
+    const digitos = whats.replace(/\D/g, '');
+    if (digitos.length < 10) { setPreco(null); return; }
+    const t = setTimeout(() => {
+      api<PrecoCheckout>({ acao: 'checkout_preco', pacote_id: pacote.id, whatsapp: whats, indica, usar_credito: usarCredito })
+        .then(setPreco).catch(() => setPreco(null));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [whats, usarCredito, pacote.id, indica]);
+  const total = preco?.total ?? pacote.preco;
   const personalizado = Boolean(pacote.personalizado);
   const qtdComentarios = Number(pacote.quantidade) || 0;
   const linhas = comentarios.split('\n').map((c) => c.replace(/\s+/g, ' ').trim()).filter(Boolean);
@@ -789,6 +834,7 @@ function Checkout({ pacote, onFechar, onTermos }: { pacote: Pacote; onFechar: ()
     setErro('');
     try {
       const r = await api<{ pedido: Pedido }>({ acao: 'pedido_criar', pacote_id: pacote.id, link, whatsapp: whats, email, comentarios: personalizado ? linhas : undefined,
+        indica, usar_credito: usarCredito,
         fbp: cookie('_fbp'), fbc: cookie('_fbc'), url: window.location.href });
       px('track', 'AddPaymentInfo', dadosPixel);
       try { localStorage.setItem('inner_ultimo_whats', whats); } catch { /* sem storage */ }
@@ -850,10 +896,26 @@ function Checkout({ pacote, onFechar, onTermos }: { pacote: Pacote; onFechar: ()
           <input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} />
           <span>Li e aceito os <button type="button" className="in-link" onClick={onTermos}>termos de serviço</button>.</span>
         </label>
+        {preco?.aviso && <div className="in-aviso-indica">{preco.aviso}</div>}
+        {preco && preco.saldo > 0 && (preco.credito_bloqueado
+          ? <div className="in-aviso-indica">Você tem {reais(preco.saldo)} de crédito. {preco.credito_bloqueado}</div>
+          : (
+            <label className="in-check in-check-credito">
+              <input type="checkbox" checked={usarCredito} onChange={(e) => setUsarCredito(e.target.checked)} />
+              <span>Usar meu crédito da loja (saldo de {reais(preco.saldo)}). O crédito paga até {preco.credito_max_pct}% do pedido.</span>
+            </label>
+          ))}
         {erro && <div className="in-alerta">{erro}</div>}
+        {preco && (preco.desconto > 0 || preco.credito > 0) && (
+          <div className="in-modal-contas">
+            <div><span>Pacote</span><span>{reais(preco.preco)}</span></div>
+            {preco.desconto > 0 && <div className="in-verde"><span>Desconto de indicação ({preco.desconto_pct}%)</span><span>− {reais(preco.desconto)}</span></div>}
+            {preco.credito > 0 && <div className="in-verde"><span>Crédito da loja</span><span>− {reais(preco.credito)}</span></div>}
+          </div>
+        )}
         <div className="in-modal-total">
           <span>Total</span>
-          <b>{reais(pacote.preco)}</b>
+          <b>{reais(total)}</b>
         </div>
         <button className="in-botao in-botao-cheio" disabled={enviando || !publico || !aceite || !link.trim() || !whats.trim() || !comentariosOk}>
           {enviando ? 'Gerando Pix…' : 'Pagar com Pix'}
@@ -934,6 +996,12 @@ function PaginaPedido({ codigo, linkWhats }: { codigo: string; linkWhats: (t: st
           </div>
           <div className="in-pedido-linha"><SeloRede rede={pedido.rede} /> <b>{pedido.descricao}</b><em className="in-pedido-valor">{reais(pedido.valor)}</em></div>
           <div className="in-pedido-link">Para: {pedido.link}</div>
+          {((pedido.desconto_indicacao ?? 0) > 0 || (pedido.credito_usado ?? 0) > 0) && (
+            <div className="in-pedido-link">
+              {(pedido.desconto_indicacao ?? 0) > 0 && <>Desconto de indicação: {reais(pedido.desconto_indicacao!)}. </>}
+              {(pedido.credito_usado ?? 0) > 0 && <>Crédito usado: {reais(pedido.credito_usado!)}.</>}
+            </div>
+          )}
 
           {pedido.status !== 'cancelado' && (
             <ol className="in-linha-tempo">
@@ -999,6 +1067,12 @@ function PaginaPedido({ codigo, linkWhats }: { codigo: string; linkWhats: (t: st
 
           {!aguardando && pedido.status !== 'cancelado' && (
             <a className="in-botao in-botao-cheio in-acompanhar" href="#/pedidos">Acompanhar meus pedidos</a>
+          )}
+          {!aguardando && pedido.status !== 'cancelado' && pedido.pagamento !== 'teste' && (
+            <a className="in-cta-indique" href="#/indique">
+              <b>🎁 Indique e ganhe crédito</b>
+              <span>Seus amigos ganham desconto e você ganha crédito na loja a cada compra deles.</span>
+            </a>
           )}
           <a className="in-botao-sec in-botao-cheio in-suporte" href={linkSuporte(textoSuporte(pedido))} target="_blank" rel="noreferrer">
             <IconeWhats /> Chamar suporte sobre este pedido
@@ -1095,6 +1169,10 @@ function MeusPedidos({ linkWhats }: { linkWhats: ((t: string) => string) | null 
       <div className="in-largura in-estreito">
         <span className="in-sobretitulo">Acompanhamento</span>
         <h1 className="in-titulo-pagina">Meus pedidos</h1>
+        <a className="in-cta-indique" href="#/indique">
+          <b>🎁 Indique e ganhe crédito</b>
+          <span>Mande seu link para os amigos: eles ganham desconto e você ganha crédito na loja.</span>
+        </a>
         <form className="in-busca" onSubmit={(e) => { e.preventDefault(); buscar(termo); }}>
           <input value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Código do pedido ou WhatsApp" />
           <button className="in-botao" disabled={buscando || !termo.trim()}>{buscando ? 'Buscando…' : 'Buscar'}</button>
@@ -1120,6 +1198,104 @@ function MeusPedidos({ linkWhats }: { linkWhats: ((t: string) => string) | null 
             })}
           </div>
         )}
+      </div>
+    </section>
+  );
+}
+
+/* ===== Indique e ganhe ===== */
+type PrecoCheckout = { preco: number; desconto: number; desconto_pct: number; credito: number; saldo: number; total: number; aviso: string | null; credito_bloqueado: string | null; credito_max_pct: number };
+type MinhaIndicacao = {
+  codigo: string; link: string; saldo: number; ganhos: number;
+  amigos: { tel: string; desde: string }[];
+  extrato: { valor: number; tipo: string; obs: string | null; em: string }[];
+  regras: { desconto_pct: number; cashback_pct: number; max_compras: number; credito_max_pct: number };
+};
+const NOME_CREDITO: Record<string, string> = { cashback: 'Cashback de indicação', uso: 'Usado em pedido', estorno: 'Crédito devolvido', estorno_cashback: 'Cashback estornado', ajuste: 'Ajuste' };
+function IndiqueGanhe() {
+  const [whats, setWhats] = useState('');
+  const [dados, setDados] = useState<MinhaIndicacao | null>(null);
+  const [erro, setErro] = useState('');
+  const [buscando, setBuscando] = useState(false);
+  const [copiado, setCopiado] = useState(false);
+  const buscar = useCallback(async (w: string) => {
+    if (!w.trim()) return;
+    setBuscando(true);
+    setErro('');
+    try {
+      setDados(await api<MinhaIndicacao>({ acao: 'indicacao_minha', whatsapp: w }));
+      try { localStorage.setItem('inner_ultimo_whats', w); } catch { /* sem storage */ }
+    } catch (e) {
+      setErro((e as Error).message);
+      setDados(null);
+    } finally {
+      setBuscando(false);
+    }
+  }, []);
+  useEffect(() => {
+    try { const w = localStorage.getItem('inner_ultimo_whats'); if (w) { setWhats(w); buscar(w); } } catch { /* sem storage */ }
+  }, [buscar]);
+  const r = dados?.regras ?? { desconto_pct: 15, cashback_pct: 15, max_compras: 5, credito_max_pct: 50 };
+  const textoConvite = dados ? `Comprei engajamento para o meu Instagram na Inner e recomendo! Pelo meu link você ganha ${r.desconto_pct}% de desconto: ${dados.link}` : '';
+  async function copiar() {
+    if (!dados) return;
+    try { await navigator.clipboard.writeText(dados.link); } catch { /* ignora */ }
+    setCopiado(true);
+    setTimeout(() => setCopiado(false), 2000);
+  }
+  return (
+    <section className="in-secao">
+      <div className="in-largura in-estreito">
+        <span className="in-sobretitulo">Programa de indicação</span>
+        <h1 className="in-titulo-pagina">Indique e ganhe</h1>
+        <div className="in-indique-passos">
+          <div><b>1</b><span>Pegue seu link aqui embaixo e mande para os amigos.</span></div>
+          <div><b>2</b><span>Eles ganham <strong>{r.desconto_pct}% de desconto</strong> nas {r.max_compras} primeiras compras.</span></div>
+          <div><b>3</b><span>Você ganha <strong>{r.cashback_pct}% de cada uma dessas compras</strong> em crédito na loja.</span></div>
+        </div>
+        <form className="in-busca" onSubmit={(e) => { e.preventDefault(); buscar(whats); }}>
+          <input value={whats} onChange={(e) => setWhats(e.target.value)} placeholder="WhatsApp usado nas suas compras" inputMode="tel" />
+          <button className="in-botao" disabled={buscando || !whats.trim()}>{buscando ? 'Buscando…' : 'Ver meu link'}</button>
+        </form>
+        {erro && <div className="in-alerta">{erro}</div>}
+        {dados && (
+          <>
+            <div className="in-indique-link">
+              <small>Seu link de indicação</small>
+              <div className="in-copiar">
+                <input readOnly value={dados.link} onFocus={(e) => e.target.select()} />
+                <button type="button" className="in-botao" onClick={copiar}>{copiado ? 'Copiado!' : 'Copiar'}</button>
+              </div>
+              <a className="in-botao in-botao-cheio in-botao-whats" href={`https://wa.me/?text=${encodeURIComponent(textoConvite)}`} target="_blank" rel="noreferrer">
+                <IconeWhats /> Enviar para amigos no WhatsApp
+              </a>
+            </div>
+            <div className="in-indique-numeros">
+              <div><small>Seu crédito</small><b>{reais(dados.saldo)}</b></div>
+              <div><small>Já ganhou</small><b>{reais(dados.ganhos)}</b></div>
+              <div><small>Amigos</small><b>{dados.amigos.length}</b></div>
+            </div>
+            {dados.saldo > 0 && <a className="in-botao in-botao-cheio" href="#/" onClick={(e) => { e.preventDefault(); irPara({ tipo: 'inicio' }); setTimeout(() => document.getElementById('servicos')?.scrollIntoView({ behavior: 'smooth' }), 50); }}>Usar meu crédito</a>}
+            {dados.extrato.length > 0 && (
+              <div className="in-indique-extrato">
+                <h3>Extrato</h3>
+                {dados.extrato.map((c, i) => (
+                  <div key={i}><span>{NOME_CREDITO[c.tipo] ?? c.tipo}<small>{dataHora(c.em)}</small></span><b className={c.valor >= 0 ? 'in-verde' : ''}>{c.valor >= 0 ? '+' : '−'} {reais(Math.abs(c.valor))}</b></div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+        <div className="in-indique-regras">
+          <h3>Regras</h3>
+          <ul>
+            <li>O desconto vale para quem nunca comprou com a gente, nas {r.max_compras} primeiras compras feitas no site, em qualquer serviço.</li>
+            <li>O crédito entra quando o pedido do seu amigo é concluído. Se o pedido for cancelado, o crédito daquele pedido sai.</li>
+            <li>O crédito vale só para pacotes de engajamento (curtidas, visualizações, comentários, compartilhamentos, reposts e combos). Não vale para seguidores, inscritos ou membros.</li>
+            <li>O crédito paga até {r.credito_max_pct}% de cada pedido. É usado no checkout, com o mesmo WhatsApp das suas compras.</li>
+            <li>Não vale indicar a si mesmo, nem usar outro número para ganhar o desconto.</li>
+          </ul>
+        </div>
       </div>
     </section>
   );
@@ -1369,6 +1545,29 @@ function Estilo() {
       .in-pacote .in-preco-tag { margin: auto 0 16px; }
       .in-pacote .in-botao { width: 100%; padding: 11px; }
       .in-nota { color: var(--in-texto-2); font-size: 13.5px; margin-top: 20px; }
+      .in-faixa-presente { background: linear-gradient(90deg,#fff1f6,#f4edff); border-bottom: 1px solid var(--in-borda); text-align: center; padding: 10px 16px; font-size: 14px; color: var(--in-texto); }
+      .in-aviso-indica { background: #fff7e6; border: 1px solid #f3d9a4; color: #7a4b00; padding: 10px 14px; border-radius: 12px; font-size: 13.5px; }
+      .in-check-credito { background: #f1fbf4; border: 1px solid #b9e8c9; border-radius: 12px; padding: 10px 12px; }
+      .in-modal-contas { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--in-texto-2); }
+      .in-modal-contas div { display: flex; justify-content: space-between; }
+      .in-verde { color: #15803d !important; }
+      .in-cta-indique { display: flex; flex-direction: column; gap: 2px; margin: 16px 0; padding: 14px 16px; border-radius: 16px; background: linear-gradient(135deg,#fff1f6,#f4edff); border: 1px solid #ead9ff; color: var(--in-texto); text-decoration: none; }
+      .in-cta-indique b { font-size: 15.5px; }
+      .in-cta-indique span { font-size: 13.5px; color: var(--in-texto-2); }
+      .in-indique-passos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0 6px; }
+      .in-indique-passos div { background: var(--in-suave); border: 1px solid var(--in-borda); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+      .in-indique-passos b { width: 28px; height: 28px; border-radius: 50%; background: var(--in-grad); color: #fff; display: grid; place-items: center; font-size: 14px; }
+      .in-indique-link { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 16px; }
+      .in-indique-link small { color: var(--in-texto-2); font-size: 13px; }
+      .in-indique-numeros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+      .in-indique-numeros div { background: #fff; border: 1px solid var(--in-borda); border-radius: 16px; padding: 12px; text-align: center; }
+      .in-indique-numeros small { display: block; color: var(--in-texto-2); font-size: 12.5px; }
+      .in-indique-numeros b { font-size: 20px; }
+      .in-indique-extrato, .in-indique-regras { margin-top: 18px; }
+      .in-indique-extrato h3, .in-indique-regras h3 { margin: 0 0 8px; font-size: 17px; }
+      .in-indique-extrato div { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--in-borda); font-size: 14px; }
+      .in-indique-extrato small { display: block; color: var(--in-texto-2); font-size: 12px; }
+      .in-indique-regras ul { margin: 0; padding-left: 18px; color: var(--in-texto-2); font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
       .in-vazio { text-align: center; padding: 40px 20px; border-radius: 22px; background: var(--in-suave); border: 1px solid var(--in-borda); }
       .in-vazio h3 { margin: 0 0 6px; }
       .in-vazio p { color: var(--in-texto-2); margin: 0 0 18px; }
@@ -1520,6 +1719,7 @@ function Estilo() {
         .in-pedido { padding: 20px; }
         .in-linha-tempo { font-size: 11px; }
         .in-busca { flex-direction: column; }
+        .in-indique-passos { grid-template-columns: 1fr; }
         .in-copiar { flex-direction: column; align-items: stretch; }
       }
     `}</style>
