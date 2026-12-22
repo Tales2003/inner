@@ -4325,6 +4325,20 @@ function LojaPedidos({ senha, onErro }: { senha: string; onErro: (e: unknown) =>
   const [ocupado, setOcupado] = useState<number | null>(null);
   const [erro, setErro] = useState('');
   const [idsForn, setIdsForn] = useState<IdsForn>({});
+  // Código que não é da loja: procura nos pedidos do WhatsApp para avisar
+  const [doZap, setDoZap] = useState<NonNullable<ResultadoBusca['pedidos']>>([]);
+  useEffect(() => {
+    const q = busca.trim().replace(/^#/, '');
+    setDoZap([]);
+    if (q.length < 4) return;
+    let vivo = true;
+    const t = setTimeout(() => {
+      chamar<ResultadoBusca>(senha, { acao: 'busca', q }, CENTRAL_URL)
+        .then((r) => { if (vivo) setDoZap((r.pedidos ?? []).filter((p) => p.codigo && !(r.loja ?? []).some((l) => l.codigo === p.codigo))); })
+        .catch(() => null);
+    }, 400);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [busca, senha]);
 
   const carregar = useCallback(async () => {
     try {
@@ -4393,9 +4407,19 @@ function LojaPedidos({ senha, onErro }: { senha: string; onErro: (e: unknown) =>
         <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pelo código do pedido (IN...), ID no fornecedor, WhatsApp ou link" aria-label="Buscar pedido da loja" />
         {busca && <button className="wa-link" onClick={() => setBusca('')}>Limpar</button>}
       </div>
+      {termo && !lista.length && doZap.length > 0 && (
+        <div className="apr-aviso loja-do-zap">
+          <b>{doZap.length === 1 ? 'Esse pedido foi feito pelo WhatsApp' : `${doZap.length} pedidos feitos pelo WhatsApp`}</b>, não pela loja. Ele fica na aba <b>Aprovar</b>:
+          <ul>
+            {doZap.slice(0, 5).map((p) => (
+              <li key={p.id}><b>{p.codigo}</b> · #{p.id} · {p.pacote ?? 'Pedido'}{p.valor ? ` · R$ ${Number(p.valor).toFixed(2).replace('.', ',')}` : ''} · {STATUS_FORN[p.status]?.nome ?? p.status} · {new Date(p.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {!lista.length ? (
         <div className="mel-vazio">{termo
-          ? 'Nenhum pedido da loja com esse código, WhatsApp ou link. Se o código começa com IN e não está aqui, pode ser um pedido feito pelo WhatsApp: procure na aba Aprovar.'
+          ? (doZap.length ? 'Nenhum pedido da loja com esse código.' : 'Nenhum pedido da loja nem do WhatsApp com esse código, WhatsApp ou link.')
           : filtro === 'acao' ? 'Nenhum pedido esperando ação.' : 'Nenhum pedido aqui.'}</div>
       ) : (
         <ul className="mel-lista">
@@ -5626,7 +5650,7 @@ type PedidoForn = {
   id: number; criado_em: string; tel: string | null; pacote: string | null; link: string | null; valor: number | null; origem: string;
   motivo: string | null; status: string; itens: ItemForn[]; aprovado_por: string | null; aprovado_em: string | null; erro: string | null;
   loja_pedido_id: number | null; rede: string | null; nome: string | null; instagram: string | null; loja_codigo: string | null;
-  auto?: AutoResultado | null; auto_aprovado?: boolean; comprovante?: ComprovanteLido | null;
+  auto?: AutoResultado | null; auto_aprovado?: boolean; comprovante?: ComprovanteLido | null; codigo?: string | null;
 };
 type RegraAuto = { regra: string; ok: boolean; detalhe: string };
 type AutoResultado = { em: string; resultado: string; regras: RegraAuto[]; custo: number | null; simulado?: boolean };
@@ -6032,6 +6056,32 @@ function AbaAprovar({ senha, onErro, onAbrirConversa, onContagem }: {
   const [saldoNum, setSaldoNum] = useState<number | null>(null);
   const [servicos, setServicos] = useState<ServicoForn[] | null>(null);
   const [novoPersonalizado, setNovoPersonalizado] = useState(false);
+  // Busca por código (IN...), número do pedido (#), ID no fornecedor ou WhatsApp: procura em TODOS os pedidos, não só nos carregados
+  const [buscaApr, setBuscaApr] = useState('');
+  const [achados, setAchados] = useState<PedidoForn[] | null>(null);
+  const [buscando, setBuscando] = useState(false);
+  useEffect(() => {
+    const q = buscaApr.trim().replace(/^#/, '');
+    if (q.length < 2) { setAchados(null); return; }
+    let vivo = true;
+    const t = setTimeout(async () => {
+      setBuscando(true);
+      try {
+        const r = await chamar<ResultadoBusca>(senha, { acao: 'busca', q }, CENTRAL_URL);
+        const ids = new Set((r.pedidos ?? []).map((x) => x.id));
+        const tels = [...new Set((r.pedidos ?? []).map((x) => x.tel).filter(Boolean))].slice(0, 5);
+        const listas = await Promise.all(tels.map((tel) => chamar<ListaForn>(senha, { acao: 'lista', tel }, FORNECEDOR_URL).catch(() => null)));
+        const todos = new Map<number, PedidoForn>();
+        for (const p of [...(dados?.pedidos ?? []), ...listas.flatMap((l) => l?.pedidos ?? [])]) todos.set(p.id, p);
+        if (vivo) setAchados([...todos.values()].filter((p) => ids.has(p.id)).sort((a, b) => b.id - a.id));
+      } catch (e) {
+        if (vivo) setErro((e as Error).message);
+      } finally {
+        if (vivo) setBuscando(false);
+      }
+    }, 400);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [buscaApr, senha]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const carregar = useCallback(async () => {
     try {
@@ -6168,11 +6218,19 @@ function AbaAprovar({ senha, onErro, onAbrirConversa, onContagem }: {
               <button className={`wa-chip ${filtro === 'recusado' ? 'ativo' : ''}`} onClick={() => setFiltro('recusado')}>Recusados <b>{c.recusado ?? 0}</b></button>
               <button className={`wa-chip ${filtro === 'todos' ? 'ativo' : ''}`} onClick={() => setFiltro('todos')}>Todos</button>
             </div>
-            {!lista.length ? (
+            <div className="loja-busca">
+              <input value={buscaApr} onChange={(e) => setBuscaApr(e.target.value)} placeholder="Buscar pelo código (IN...), nº do pedido, ID no fornecedor ou WhatsApp" aria-label="Buscar pedido" />
+              {buscaApr && <button className="wa-link" onClick={() => setBuscaApr('')}>Limpar</button>}
+            </div>
+            {achados !== null && buscando && !achados.length ? (
+              <div className="wa-carregando">Buscando…</div>
+            ) : achados !== null && !achados.length ? (
+              <div className="mel-vazio">{buscando ? 'Buscando…' : 'Nenhum pedido com esse código, número, ID no fornecedor ou WhatsApp.'}</div>
+            ) : !(achados ?? lista).length ? (
               <div className="mel-vazio">{filtro === 'aprovar' ? 'Nenhum pedido esperando aprovação.' : 'Nenhum pedido aqui.'}</div>
             ) : (
               <ul className="mel-lista">
-                {lista.map((p) => (
+                {(achados ?? lista).map((p) => (
                   <CartaoPedidoForn key={`${p.id}-${p.status}`} p={p} senha={senha} onErro={onErro} nomeServico={nomeServico}
                     onAbrirConversa={onAbrirConversa} onMudou={carregar} configurado={dados.configurado} />
                 ))}
@@ -10907,6 +10965,8 @@ function Estilos() {
       .disp-ativo { margin-top: 0; grid-column: 1 / -1; }
       .ped-atalho { width: 100%; height: 38px; border-radius: 10px; border: 1px dashed #a78bfa; background: #faf5ff; color: #5b21b6; font: inherit; font-size: 13px; padding: 0 10px; margin: 2px 0 8px; cursor: pointer; }
       .loja-busca { display: flex; gap: 8px; align-items: center; margin: 8px 0 12px; }
+      .loja-do-zap ul { margin: 6px 0 0; padding-left: 18px; }
+      .loja-do-zap li { margin: 2px 0; }
       .loja-busca input { flex: 1; height: 40px; border-radius: 10px; border: 1px solid var(--wa-borda); padding: 0 12px; font: inherit; font-size: 14px; background: #fff; }
       .loja-teste { margin-left: 6px; font-size: 11px; font-weight: 700; color: #3730a3; background: #eef2ff; border: 1px dashed #818cf8; border-radius: 6px; padding: 1px 6px; }
       .repo-todos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 12px; }
