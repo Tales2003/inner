@@ -164,8 +164,15 @@ function Marca({ onClick }: { onClick?: () => void }) {
     </button>
   );
 }
+// Rede que não está na lista (ex.: pedidos da página Viralize): selo genérico em vez de quebrar a página
+function redeInfo(rede: string) {
+  return REDES.find((x) => x.id === rede)
+    ?? (rede === 'viralize'
+      ? { id: 'instagram' as Rede, nome: 'Instagram', sigla: 'VZ', cor: 'linear-gradient(135deg,#7b2ff7,#d6249f 55%,#ff7a45)', frase: '' }
+      : { id: 'instagram' as Rede, nome: 'Rede social', sigla: String(rede || '?').slice(0, 2).toUpperCase(), cor: 'linear-gradient(135deg,#555,#888)', frase: '' });
+}
 function SeloRede({ rede, grande }: { rede: Rede; grande?: boolean }) {
-  const r = REDES.find((x) => x.id === rede)!;
+  const r = redeInfo(rede);
   return <span className={`in-selo ${grande ? 'grande' : ''}`} style={{ background: r.cor }}>{r.sigla}</span>;
 }
 
@@ -699,7 +706,7 @@ function PaginaRedeComDepoimentos(props: {
 function PaginaRede({ rede, pacotes, onComprar, linkWhats }: {
   rede: Rede; pacotes: Pacote[] | null; onComprar: (p: Pacote) => void; linkWhats: (t: string) => string;
 }) {
-  const info = REDES.find((r) => r.id === rede)!;
+  const info = redeInfo(rede);
   useEffect(() => { px('track', 'ViewContent', { content_category: rede, content_name: info.nome }); }, [rede, info.nome]);
   const lista = useMemo(() => (pacotes ?? []).filter((p) => p.rede === rede), [pacotes, rede]);
   const categorias = useMemo(() => {
@@ -824,7 +831,7 @@ function Checkout({ pacote, onFechar, onTermos }: { pacote: Pacote; onFechar: ()
   }, [onFechar]);
 
   const nome = pacote.quantidade ? `${numero(pacote.quantidade)} ${pacote.categoria.toLowerCase()}` : `${pacote.categoria}: ${pacote.descricao}`;
-  const rede = REDES.find((r) => r.id === pacote.rede)!;
+  const rede = redeInfo(pacote.rede);
   const dadosPixel = { value: pacote.preco, currency: 'BRL', content_type: 'product', content_ids: [String(pacote.id)], content_name: nome, content_category: pacote.rede };
   useEffect(() => { px('track', 'InitiateCheckout', dadosPixel); }, [pacote.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
