@@ -1031,7 +1031,7 @@ function PaginaPedido({ codigo, linkWhats }: { codigo: string; linkWhats: (t: st
               <div className="in-pix-valor"><small>Valor exato</small><b>{reais(pedido.valor)}</b></div>
               {chave && (
                 <div className="in-copiar">
-                  <div className="in-copiar-rotulo"><small>Chave Pix (CNPJ)</small><b>{chave}</b></div>
+                  <div className="in-copiar-rotulo"><small>Chave Pix (e-mail)</small><b>{chave}</b></div>
                   <button className="in-botao" onClick={() => copiar(chave, 'chave')}>{copiado === 'chave' ? 'Copiado!' : 'Copiar chave'}</button>
                 </div>
               )}
