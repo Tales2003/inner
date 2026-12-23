@@ -27,7 +27,7 @@ const ETAPAS = [
 type EtapaId = (typeof ETAPAS)[number]['id'];
 const etapaInfo = (id: string) => ETAPAS.find((e) => e.id === id) ?? ETAPAS[0];
 
-type Aba = 'conversas' | 'pipeline' | 'esteira' | 'contingencia' | 'comercial' | 'insights' | 'aprovar' | 'loja' | 'disparos' | 'financeiro' | 'ads' | 'prompt' | 'adm';
+type Aba = 'conversas' | 'pipeline' | 'esteira' | 'contingencia' | 'comercial' | 'insights' | 'aprovar' | 'loja' | 'indicacao' | 'disparos' | 'financeiro' | 'ads' | 'prompt' | 'adm';
 
 type Conversa = {
   tel: string;
@@ -264,6 +264,12 @@ const IconeAssistente = () => (
 const IconeLoja = () => (
   <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
     <path fill="currentColor" d="M7 7V6a5 5 0 0 1 10 0v1h3l-1.2 13.1A2 2 0 0 1 16.8 22H7.2a2 2 0 0 1-2-1.9L4 7h3zm2 0h6V6a3 3 0 0 0-6 0v1zm-2.8 2 1 11h9.6l1-11H17v2h-2V9H9v2H7V9h-.8z" />
+  </svg>
+);
+
+const IconeIndicacao = () => (
+  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+    <path fill="currentColor" d="M9 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 8c3.3 0 6 1.6 6 4v2H3v-2c0-2.4 2.7-4 6-4zm0 2c-2.2 0-3.7.9-4 2h8c-.3-1.1-1.8-2-4-2zm9-8h2v3h3v2h-3v3h-2v-3h-3v-2h3V8z" />
   </svg>
 );
 
@@ -4488,6 +4494,188 @@ type ClienteLoja = {
 const FORNECEDOR_STATUS: Record<string, string> = {
   aguardando: 'Esperando aprovação', enviando: 'Enviando', enviado: 'No fornecedor', parcial: 'Parcial', erro: 'Erro no envio', concluido: 'Entregue', recusado: 'Recusado',
 };
+
+/* ===== Aba Indicação (programa Indique e ganhe da loja) ===== */
+const INDICACAO_URL = API.replace(/\/painel\/?$/, '/indicacao-painel');
+type IndicadorInd = { tel: string; codigo: string | null; link_em: string | null; amigos: number; vendas: number; faturado: number; cashback: number; usado: number; saldo: number };
+type AmigoInd = { amigo_tel: string; indicador_tel: string; codigo: string; criado_em: string; compras: number; gasto: number };
+type VendaInd = { id: number; codigo: string; whatsapp: string; categoria: string; quantidade: number | null; indicado_por: string; status: string; criado_em: string; valor: number; preco_cheio: number; desconto_indicacao: number; credito_usado: number };
+type MovInd = { id: number; tel: string; valor: number; tipo: string; amigo_tel: string | null; loja_pedido_id: number | null; obs: string | null; criado_em: string; notificado_em: string | null };
+type DadosInd = {
+  regras: { ativo: boolean; desconto: number; cashback: number; max_compras: number; credito_max_pct: number };
+  totais: { links: number; amigos: number; vendas: number; faturado: number; descontos: number; credito_usado: number; cashback: number; saldo_aberto: number };
+  indicadores: IndicadorInd[]; amigos: AmigoInd[]; vendas: VendaInd[]; movimentos: MovInd[];
+};
+const NOME_MOV: Record<string, string> = { cashback: 'Cashback liberado', estorno_cashback: 'Cashback estornado', uso: 'Crédito usado', estorno: 'Crédito devolvido', ajuste: 'Ajuste manual' };
+
+function AbaIndicacao({ senha, onErro, onAbrirConversa }: { senha: string; onErro: (e: unknown) => void; onAbrirConversa: (tel: string) => void }) {
+  const [dados, setDados] = useState<DadosInd | null>(null);
+  const [erro, setErro] = useState('');
+  const [parte, setParte] = useState<'indicadores' | 'amigos' | 'vendas' | 'movimentos'>('indicadores');
+  const [busca, setBusca] = useState('');
+  const [aberto, setAberto] = useState<string | null>(null);
+
+  const carregar = useCallback(async () => {
+    try { setDados(await chamar<DadosInd>(senha, {}, INDICACAO_URL)); setErro(''); }
+    catch (e) { const err = e as Error & { status?: number }; if (err.status === 401) onErro(e); else setErro(err.message); }
+  }, [senha, onErro]);
+  useEffect(() => { carregar(); const t = setInterval(carregar, 60_000); return () => clearInterval(t); }, [carregar]);
+
+  if (!dados) return erro ? <div className="wa-prompt-msg erro">{erro}</div> : <div className="wa-carregando">Carregando…</div>;
+  const brl = (v: number) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const { totais: t, regras: r } = dados;
+  const termo = busca.trim().toLowerCase();
+  const soDig = termo.replace(/\D/g, '');
+  const casa = (...vals: (string | null | undefined)[]) => !termo || vals.some((v) => { const x = String(v ?? '').toLowerCase(); return x.includes(termo) || (soDig.length >= 4 && x.replace(/\D/g, '').includes(soDig)); });
+  const ativos = dados.indicadores.filter((i) => i.amigos > 0).length;
+
+  return (
+    <div className="wa-prompt">
+      <div className="adm">
+        <div className="adm-topo">
+          <div>
+            <h2>Indique e ganhe</h2>
+            <p>
+              {r.ativo ? 'Programa ativo.' : 'Programa pausado.'} Amigo indicado ganha {pct(r.desconto)} de desconto nas primeiras {r.max_compras} compras.
+              Quem indicou ganha {pct(r.cashback)} de cashback em crédito na loja, usado só em engajamento e até {pct(r.credito_max_pct)} do pedido.
+            </p>
+          </div>
+          <button className="wa-link" onClick={carregar}>Atualizar</button>
+        </div>
+        <div className="adm-grade">
+          <div><span>Links criados</span><b>{t.links}</b></div>
+          <div><span>Indicadores com amigo</span><b>{ativos}</b></div>
+          <div><span>Amigos cadastrados</span><b>{t.amigos}</b></div>
+          <div><span>Vendas por indicação</span><b>{t.vendas}</b></div>
+          <div><span>Faturado por indicação</span><b>{brl(t.faturado)}</b></div>
+          <div><span>Descontos dados</span><b>{brl(t.descontos)}</b></div>
+          <div><span>Cashback liberado</span><b>{brl(t.cashback)}</b></div>
+          <div><span>Crédito usado</span><b>{brl(t.credito_usado)}</b></div>
+          <div><span>Saldo em aberto</span><b>{brl(t.saldo_aberto)}</b></div>
+        </div>
+        <div className="mel-filtros">
+          <button className={`wa-chip ${parte === 'indicadores' ? 'ativo' : ''}`} onClick={() => setParte('indicadores')}>Quem indica ({dados.indicadores.length})</button>
+          <button className={`wa-chip ${parte === 'amigos' ? 'ativo' : ''}`} onClick={() => setParte('amigos')}>Amigos ({dados.amigos.length})</button>
+          <button className={`wa-chip ${parte === 'vendas' ? 'ativo' : ''}`} onClick={() => setParte('vendas')}>Vendas ({dados.vendas.length})</button>
+          <button className={`wa-chip ${parte === 'movimentos' ? 'ativo' : ''}`} onClick={() => setParte('movimentos')}>Cashback e créditos ({dados.movimentos.length})</button>
+          <input className="loja-cli-busca" placeholder="Buscar por WhatsApp ou código" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        </div>
+
+        {parte === 'indicadores' && (() => {
+          const lista = dados.indicadores.filter((i) => casa(i.tel, i.codigo));
+          if (!lista.length) return <div className="mel-vazio">Ninguém encontrado.</div>;
+          return (
+            <ul className="mel-lista">
+              {lista.map((i) => {
+                const amigos = dados.amigos.filter((a) => a.indicador_tel === i.tel);
+                const abrir = aberto === i.tel;
+                return (
+                  <li key={i.tel} className="mel-item loja-pedido">
+                    <div className="loja-linha">
+                      <b className="loja-codigo">{formatarTel(i.tel)}</b>
+                      {i.codigo && <span>Código {i.codigo}</span>}
+                      <span className="loja-valor">{brl(i.faturado)}</span>
+                    </div>
+                    <div className="loja-dados">
+                      <span>{i.amigos} {i.amigos === 1 ? 'amigo' : 'amigos'} · {i.vendas} {i.vendas === 1 ? 'venda' : 'vendas'}</span>
+                      <span>Cashback ganho: {brl(i.cashback)} · usado: {brl(i.usado)} · saldo: <b>{brl(i.saldo)}</b></span>
+                      {i.link_em && <span>Criou o link: {quando(i.link_em)}</span>}
+                    </div>
+                    <div className="loja-acoes">
+                      {amigos.length > 0 && <button className="wa-botao-pri" onClick={() => setAberto(abrir ? null : i.tel)}>{abrir ? 'Fechar amigos' : 'Ver amigos'}</button>}
+                      <button className="wa-link" onClick={() => onAbrirConversa(i.tel)}>Abrir conversa</button>
+                    </div>
+                    {abrir && (
+                      <ul className="loja-cli-pedidos">
+                        {amigos.map((a) => (
+                          <li key={a.amigo_tel}>
+                            <span>{formatarTel(a.amigo_tel)}</span>
+                            <span>desde {quando(a.criado_em)}</span>
+                            <span>{a.compras} {a.compras === 1 ? 'compra' : 'compras'} · {brl(a.gasto)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          );
+        })()}
+
+        {parte === 'amigos' && (() => {
+          const lista = dados.amigos.filter((a) => casa(a.amigo_tel, a.indicador_tel, a.codigo));
+          if (!lista.length) return <div className="mel-vazio">{dados.amigos.length ? 'Nenhum amigo encontrado.' : 'Nenhum amigo entrou por link de indicação ainda.'}</div>;
+          return (
+            <ul className="mel-lista">
+              {lista.map((a) => (
+                <li key={`${a.indicador_tel}-${a.amigo_tel}`} className="mel-item loja-pedido">
+                  <div className="loja-linha">
+                    <b className="loja-codigo">{formatarTel(a.amigo_tel)}</b>
+                    <span>indicado por {formatarTel(a.indicador_tel)} ({a.codigo})</span>
+                    <span className="loja-valor">{brl(a.gasto)}</span>
+                  </div>
+                  <div className="loja-dados">
+                    <span>Entrou: {quando(a.criado_em)}</span>
+                    <span>{a.compras} de {r.max_compras} compras com desconto usadas</span>
+                  </div>
+                  <div className="loja-acoes"><button className="wa-link" onClick={() => onAbrirConversa(a.amigo_tel)}>Abrir conversa</button></div>
+                </li>
+              ))}
+            </ul>
+          );
+        })()}
+
+        {parte === 'vendas' && (() => {
+          const lista = dados.vendas.filter((v) => casa(v.codigo, v.whatsapp, v.indicado_por));
+          if (!lista.length) return <div className="mel-vazio">{dados.vendas.length ? 'Nenhuma venda encontrada.' : 'Nenhuma venda por indicação ainda.'}</div>;
+          return (
+            <ul className="mel-lista">
+              {lista.map((v) => (
+                <li key={v.id} className="mel-item loja-pedido">
+                  <div className="loja-linha">
+                    <b className="loja-codigo">{v.codigo}</b>
+                    <span>{v.quantidade ? `${v.quantidade.toLocaleString('pt-BR')} ` : ''}{v.categoria}</span>
+                    <span className="loja-valor">{brl(v.valor)}</span>
+                  </div>
+                  <div className="loja-dados">
+                    <span>Comprador: {formatarTel(v.whatsapp)} · indicado por {formatarTel(v.indicado_por)}</span>
+                    <span>Preço cheio {brl(v.preco_cheio)} · desconto {brl(v.desconto_indicacao)}{v.credito_usado ? ` · crédito usado ${brl(v.credito_usado)}` : ''}</span>
+                    <span>{quando(v.criado_em)} · {v.status === 'concluido' ? 'Concluído (cashback liberado)' : v.status === 'cancelado' ? 'Cancelado' : 'Em andamento (cashback sai ao concluir)'}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          );
+        })()}
+
+        {parte === 'movimentos' && (() => {
+          const lista = dados.movimentos.filter((m) => casa(m.tel, m.amigo_tel, m.obs));
+          if (!lista.length) return <div className="mel-vazio">Nenhum movimento de crédito ainda.</div>;
+          return (
+            <ul className="mel-lista">
+              {lista.map((m) => (
+                <li key={m.id} className="mel-item loja-pedido">
+                  <div className="loja-linha">
+                    <b className="loja-codigo">{formatarTel(m.tel)}</b>
+                    <span>{NOME_MOV[m.tipo] ?? m.tipo}</span>
+                    <span className="loja-valor" style={{ color: m.valor < 0 ? 'var(--erro, #c0392b)' : undefined }}>{m.valor > 0 ? '+' : ''}{brl(m.valor)}</span>
+                  </div>
+                  <div className="loja-dados">
+                    <span>{quando(m.criado_em)}{m.amigo_tel ? ` · compra do amigo ${formatarTel(m.amigo_tel)}` : ''}{m.loja_pedido_id ? ` · pedido #${m.loja_pedido_id}` : ''}</span>
+                    {m.obs && <span>{m.obs}</span>}
+                    {m.valor > 0 && <span>Aviso no WhatsApp: {m.notificado_em ? `enviado ${quando(m.notificado_em)}` : 'pendente (sai às 10h quando o template estiver aprovado)'}</span>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          );
+        })()}
+      </div>
+    </div>
+  );
+}
 
 function LojaClientes({ senha, onErro }: { senha: string; onErro: (e: unknown) => void }) {
   const [lista, setLista] = useState<ClienteLoja[] | null>(null);
@@ -9376,6 +9564,20 @@ export default function PainelPage() {
         <IconeComercial />
         <span>Comercial</span>
       </button>
+      <button className={`wa-nav-botao ${aba === 'loja' ? 'ativo' : ''}`} onClick={() => setAba('loja')} title="Loja (inner.kitek.com.br)">
+        <IconeLoja />
+        <span>Loja</span>
+        {pedidosLoja > 0 && <i className="wa-nav-badge">{pedidosLoja}</i>}
+      </button>
+      <button className={`wa-nav-botao ${aba === 'aprovar' ? 'ativo' : ''}`} onClick={() => setAba('aprovar')} title="Aprovar pedidos para o fornecedor">
+        <IconeAprovar />
+        <span>Aprovar</span>
+        {pedidosAprovar > 0 && <i className="wa-nav-badge">{pedidosAprovar}</i>}
+      </button>
+      <button className={`wa-nav-botao ${aba === 'indicacao' ? 'ativo' : ''}`} onClick={() => setAba('indicacao')} title="Indicação: acompanhar o programa Indique e ganhe">
+        <IconeIndicacao />
+        <span>Indicação</span>
+      </button>
       <button className={`wa-nav-botao ${aba === 'ads' ? 'ativo' : ''}`} onClick={() => setAba('ads')} title="Ads: campanhas, conjuntos e anúncios da Meta">
         <IconeAds />
         <span>Ads</span>
@@ -9396,16 +9598,6 @@ export default function PainelPage() {
           <span>Contingência</span>
         </button>
       )}
-      <button className={`wa-nav-botao ${aba === 'aprovar' ? 'ativo' : ''}`} onClick={() => setAba('aprovar')} title="Aprovar pedidos para o fornecedor">
-        <IconeAprovar />
-        <span>Aprovar</span>
-        {pedidosAprovar > 0 && <i className="wa-nav-badge">{pedidosAprovar}</i>}
-      </button>
-      <button className={`wa-nav-botao ${aba === 'loja' ? 'ativo' : ''}`} onClick={() => setAba('loja')} title="Loja (inner.kitek.com.br)">
-        <IconeLoja />
-        <span>Loja</span>
-        {pedidosLoja > 0 && <i className="wa-nav-badge">{pedidosLoja}</i>}
-      </button>
       <button className={`wa-nav-botao ${aba === 'disparos' ? 'ativo' : ''}`} onClick={() => { setTelDisparo(null); setAba('disparos'); }} title="Disparos">
         <IconeDisparo />
         <span>Disparos</span>
@@ -9933,6 +10125,17 @@ export default function PainelPage() {
             </section>
           )}
 
+
+          {/* ===== Indicação ===== */}
+          {aba === 'indicacao' && (
+            <section className="wa-secao-prompt">
+              <header className="wa-topo">
+                <div className="wa-topo-titulo">Indicação</div>
+                <button className="wa-link so-celular" onClick={() => sair()}>Sair</button>
+              </header>
+              <AbaIndicacao senha={senha} onErro={tratarErro} onAbrirConversa={(tel) => abrirConversa(tel)} />
+            </section>
+          )}
 
           {/* ===== Comercial ===== */}
           {aba === 'comercial' && (
