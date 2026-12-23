@@ -2935,6 +2935,8 @@ function AbaComercial({ senha, onErro, onAbrirConversa, numeros }: {
   const [roiC, setRoiC] = useState<DadosRoi | null>(null);
   const [extra, setExtra] = useState<DadosExtra | null>(null);
   const [met, setMet] = useState<MetricasClientes | null>(null);
+  // Vendas de hoje para o card "Hoje" quando o período escolhido não inclui hoje (ex.: Ontem)
+  const [vendasHojeFora, setVendasHojeFora] = useState<VendaCom[] | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
 
@@ -2945,13 +2947,16 @@ function AbaComercial({ senha, onErro, onAbrirConversa, numeros }: {
     setCarregando(true);
     setErro('');
     try {
-      const [com, mv, ro, ex, mc] = await Promise.all([
+      const hojeD = hojeLocal();
+      const [com, mv, ro, ex, mc, so] = await Promise.all([
         chamar<DadosCom>(senha, { acao: 'comercial', inicio: ini, fim }),
         chamar<MovPipeline>(senha, { acao: 'pipeline_mov', inicio: ini, fim }, ESTRATEGIAS_URL).catch(() => null),
         chamar<DadosRoi>(senha, { acao: 'roi', inicio: ini, fim }, ESTRATEGIAS_URL).catch(() => null),
         chamar<DadosExtra>(senha, { acao: 'comercial_extra', inicio: ini, fim }, ESTRATEGIAS_URL).catch(() => null),
         chamar<MetricasClientes>(senha, { acao: 'metricas_clientes', inicio: ini, fim }, ESTRATEGIAS_URL).catch(() => null),
+        fim >= hojeD ? Promise.resolve(null) : chamar<DadosCom>(senha, { acao: 'comercial', inicio: hojeD, fim: hojeD }).catch(() => null),
       ]);
+      setVendasHojeFora(so ? so.vendas ?? [] : null);
       setMet(mc);
       setDados(com);
       setMov(mv);
@@ -3042,7 +3047,13 @@ function AbaComercial({ senha, onErro, onAbrirConversa, numeros }: {
     return m;
   }, [dados, parte, vendasGeral, numeroSel, numeroPadrao]);
   const faturadoN = calcN ? calcN.linhas.reduce((s, x) => s + (vendasDia.get(x.dia)?.valor ?? 0), 0) : 0;
-  const faturadoHoje = dados ? vendasDia.get(dados.hoje)?.valor ?? 0 : 0;
+  // Faturamento de hoje: das vendas do período, ou da busca só de hoje quando o período não inclui hoje
+  const faturadoHoje = useMemo(() => {
+    if (!dados) return 0;
+    if (!vendasHojeFora) return vendasDia.get(dados.hoje)?.valor ?? 0;
+    return vendasHojeFora.filter((v) => v.dia === dados.hoje && (!parte || (v.origem === 'whatsapp' && (v.numero_id ?? numeroPadrao) === numeroSel)))
+      .reduce((t, v) => t + Number(v.valor), 0);
+  }, [dados, vendasHojeFora, vendasDia, parte, numeroSel, numeroPadrao]);
   // Faturamento do período (do número escolhido ou de todos)
   const fatN = useMemo(() => {
     let total = 0, qtd = 0, loja = 0;
