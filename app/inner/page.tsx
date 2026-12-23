@@ -1225,12 +1225,14 @@ function IndiqueGanhe() {
   const [erro, setErro] = useState('');
   const [buscando, setBuscando] = useState(false);
   const [copiado, setCopiado] = useState(false);
+  const [buscado, setBuscado] = useState('');
   const buscar = useCallback(async (w: string) => {
     if (!w.trim()) return;
     setBuscando(true);
     setErro('');
     try {
       setDados(await api<MinhaIndicacao>({ acao: 'indicacao_minha', whatsapp: w }));
+      setBuscado(w);
       try { localStorage.setItem('inner_ultimo_whats', w); } catch { /* sem storage */ }
     } catch (e) {
       setErro((e as Error).message);
@@ -1267,7 +1269,8 @@ function IndiqueGanhe() {
         </div>
         <form className="in-busca" onSubmit={(e) => { e.preventDefault(); buscar(whats); }}>
           <input value={whats} onChange={(e) => setWhats(e.target.value)} placeholder="WhatsApp usado nas suas compras" inputMode="tel" />
-          <button className="in-botao" disabled={buscando || !whats.trim()}>{buscando ? 'Buscando…' : 'Ver meu link'}</button>
+          {/* Com o link já na tela, o botão some; volta se a pessoa trocar o número */}
+          {(!dados || whats !== buscado) && <button className="in-botao" disabled={buscando || !whats.trim()}>{buscando ? 'Buscando…' : 'Ver meu link'}</button>}
         </form>
         {erro && <div className="in-alerta">{erro}</div>}
         {dados && (
