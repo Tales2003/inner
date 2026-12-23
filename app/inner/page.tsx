@@ -1251,7 +1251,13 @@ function IndiqueGanhe() {
         <div className="in-indique-passos">
           <div><b>1</b><span>Pegue seu link aqui embaixo e mande para os amigos.</span></div>
           <div><b>2</b><span>Eles ganham <strong>{r.desconto_pct}% de desconto</strong> nas {r.max_compras} primeiras compras.</span></div>
-          <div><b>3</b><span>Você ganha <strong>{r.cashback_pct}% de cada uma dessas compras</strong> em crédito na loja.</span></div>
+          <div><b>3</b><span>Você ganha <strong>{r.cashback_pct}% de cada uma dessas compras</strong> em crédito na loja, <strong>válido só para pedidos de engajamento</strong>.</span></div>
+        </div>
+        <div className="in-indique-exemplo">
+          <b>Exemplo</b>
+          <p>Seu amigo faz 5 compras de {reais(40)}. Em cada pedido ele ganha {reais(40 * r.desconto_pct / 100)} de desconto ({r.desconto_pct}%).</p>
+          <p>Nas 5 compras de {reais(40)}, são {reais(200)} em pedidos, e você ganha <strong>{reais(200 * r.cashback_pct / 100)} de cashback</strong> ({r.cashback_pct}% de {reais(200)}).</p>
+          <p className="in-indique-destaque">O cashback só pode ser usado em pedidos de engajamento.</p>
         </div>
         <form className="in-busca" onSubmit={(e) => { e.preventDefault(); buscar(whats); }}>
           <input value={whats} onChange={(e) => setWhats(e.target.value)} placeholder="WhatsApp usado nas suas compras" inputMode="tel" />
@@ -1290,8 +1296,8 @@ function IndiqueGanhe() {
           <h3>Regras</h3>
           <ul>
             <li>O desconto vale para quem nunca comprou com a gente, nas {r.max_compras} primeiras compras feitas no site, em qualquer serviço.</li>
-            <li>O crédito entra quando o pedido do seu amigo é concluído. Se o pedido for cancelado, o crédito daquele pedido sai.</li>
-            <li>O crédito vale só para pacotes de engajamento (curtidas, visualizações, comentários, compartilhamentos, reposts e combos). Não vale para seguidores, inscritos ou membros.</li>
+            <li>O cashback é de {r.cashback_pct}% do valor do pacote que o amigo comprou e entra quando o pedido dele é concluído. Se o pedido for cancelado, o crédito daquele pedido sai.</li>
+            <li><strong>O crédito vale só para pedidos de engajamento</strong> (curtidas, visualizações, comentários, compartilhamentos, reposts e combos). Não vale para seguidores, inscritos ou membros.</li>
             <li>O crédito paga até {r.credito_max_pct}% de cada pedido. É usado no checkout, com o mesmo WhatsApp das suas compras.</li>
             <li>Não vale indicar a si mesmo, nem usar outro número para ganhar o desconto.</li>
           </ul>
@@ -1564,6 +1570,11 @@ function Estilo() {
       .in-indique-numeros small { display: block; color: var(--in-texto-2); font-size: 12.5px; }
       .in-indique-numeros b { font-size: 20px; }
       .in-indique-extrato, .in-indique-regras { margin-top: 18px; }
+      .in-indique-exemplo { background: #fff; border: 1.5px dashed #d9c4ff; border-radius: 16px; padding: 14px 16px; margin: 12px 0 4px; font-size: 14.5px; }
+      .in-indique-exemplo b { display: block; margin-bottom: 4px; }
+      .in-indique-exemplo p { margin: 4px 0; color: var(--in-texto-2); }
+      .in-indique-exemplo strong { color: var(--in-texto); }
+      .in-indique-destaque { font-weight: 800; color: var(--in-texto) !important; }
       .in-indique-extrato h3, .in-indique-regras h3 { margin: 0 0 8px; font-size: 17px; }
       .in-indique-extrato div { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--in-borda); font-size: 14px; }
       .in-indique-extrato small { display: block; color: var(--in-texto-2); font-size: 12px; }
