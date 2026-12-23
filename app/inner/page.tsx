@@ -1251,13 +1251,12 @@ function IndiqueGanhe() {
         <div className="in-indique-passos">
           <div><b>1</b><span>Pegue seu link aqui embaixo e mande para os amigos.</span></div>
           <div><b>2</b><span>Eles ganham <strong>{r.desconto_pct}% de desconto</strong> nas {r.max_compras} primeiras compras.</span></div>
-          <div><b>3</b><span>Você ganha <strong>{r.cashback_pct}% de cada uma dessas compras</strong> em crédito na loja, <strong>válido só para pedidos de engajamento</strong>.</span></div>
+          <div><b>3</b><span>Você ganha <strong>{r.cashback_pct}% de cada uma dessas compras</strong> em crédito na loja.</span></div>
         </div>
         <div className="in-indique-exemplo">
           <b>Exemplo</b>
           <p>Seu amigo faz 5 compras de {reais(40)}. Em cada pedido ele ganha {reais(40 * r.desconto_pct / 100)} de desconto ({r.desconto_pct}%).</p>
           <p>Nas 5 compras de {reais(40)}, são {reais(200)} em pedidos, e você ganha <strong>{reais(200 * r.cashback_pct / 100)} de cashback</strong> ({r.cashback_pct}% de {reais(200)}).</p>
-          <p className="in-indique-destaque">O cashback só pode ser usado em pedidos de engajamento.</p>
         </div>
         <form className="in-busca" onSubmit={(e) => { e.preventDefault(); buscar(whats); }}>
           <input value={whats} onChange={(e) => setWhats(e.target.value)} placeholder="WhatsApp usado nas suas compras" inputMode="tel" />
