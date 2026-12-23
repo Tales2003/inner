@@ -1236,7 +1236,7 @@ function IndiqueGanhe() {
     try { const w = localStorage.getItem('inner_ultimo_whats'); if (w) { setWhats(w); buscar(w); } } catch { /* sem storage */ }
   }, [buscar]);
   const r = dados?.regras ?? { desconto_pct: 15, cashback_pct: 15, max_compras: 5, credito_max_pct: 50 };
-  const textoConvite = dados ? `Comprei engajamento para o meu Instagram na Inner e recomendo! Pelo meu link você ganha ${r.desconto_pct}% de desconto: ${dados.link}` : '';
+  const textoConvite = dados ? `Eu compro engajamentos no site da Inner e gostei dos serviços. Pelo meu link você ganha ${r.desconto_pct}% de desconto: ${dados.link}` : '';
   async function copiar() {
     if (!dados) return;
     try { await navigator.clipboard.writeText(dados.link); } catch { /* ignora */ }
