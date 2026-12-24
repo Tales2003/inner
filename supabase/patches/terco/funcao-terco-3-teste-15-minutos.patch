@@ -1,0 +1,14 @@
+# marca: o prazo combinado é de 15 minutos corridos
+--- a/index.ts	2026-12-24 11:03:22.902070647 -0300
++++ b/index.ts	2026-12-24 11:03:22.971626048 -0300
+@@ -90,7 +90,9 @@
+ 
+   const feito: Linha = { status: "liberado", resultado: j.status ?? null, motivo: null, liberado_em: l.liberado_em ?? agora() };
+   if (!j.mensagem) return await salvar(feito); // ja_teve_teste: a IA segue a venda normal
+-  const texto = String(j.mensagem);
++  // Teste: por enquanto o prazo combinado é de 15 minutos corridos (o sistema do Terço Guiado ainda escreve 48 horas)
++  const texto = compra ? String(j.mensagem)
++    : String(j.mensagem).replace(/O teste vale por [^.\n]*\./i, "Você tem 15 minutos grátis, que começam a contar quando você entrar.");
+   const senha = j.senha ? String(j.senha) : "";
+   const r = await enviar(l.numero_id, l.tel, texto, senha ? texto.split(senha).join("(senha enviada ao cliente)") : texto);
+   if (r.ok) return await salvar({ ...feito, mensagem_em: agora() });
