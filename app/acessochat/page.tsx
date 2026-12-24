@@ -47,6 +47,7 @@ type Conversa = {
   prioridade?: 'aberta' | 'pendente' | null;
   prioridade_motivo?: string | null;
   prioridade_em?: string | null;
+  chegou_em?: string | null;
 };
 
 type NumeroConta = {
@@ -4494,6 +4495,65 @@ type ClienteLoja = {
 const FORNECEDOR_STATUS: Record<string, string> = {
   aguardando: 'Esperando aprovação', enviando: 'Enviando', enviado: 'No fornecedor', parcial: 'Parcial', erro: 'Erro no envio', concluido: 'Entregue', recusado: 'Recusado',
 };
+
+/* ===== Filtro de números em lista suspensa (abre ao tocar, marca vários) ===== */
+function SeletorNumeros({ numeros, escolhidos, onMudar, qtd, total }: {
+  numeros: NumeroConta[]; escolhidos: string[]; onMudar: (v: string[]) => void; qtd: Record<string, number>; total: number;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!aberto) return;
+    const fora = (e: MouseEvent | TouchEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setAberto(false); };
+    document.addEventListener('mousedown', fora); document.addEventListener('touchstart', fora);
+    return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('touchstart', fora); };
+  }, [aberto]);
+  const nomes = numeros.filter((n) => escolhidos.includes(n.phone_number_id)).map((n) => nomeNumero(n));
+  const rotulo = !escolhidos.length ? 'Todos os números' : nomes.length <= 2 ? nomes.join(', ') : `${nomes.length} números`;
+  const qtdSel = escolhidos.length ? escolhidos.reduce((t, id) => t + (qtd[id] ?? 0), 0) : total;
+  const alternar = (id: string) => onMudar(escolhidos.includes(id) ? escolhidos.filter((x) => x !== id) : [...escolhidos, id]);
+  return (
+    <div className="sn" ref={ref}>
+      <button type="button" className={`sn-botao ${escolhidos.length ? 'ativo' : ''}`} onClick={() => setAberto((v) => !v)} aria-expanded={aberto}>
+        <span>{rotulo}</span><b>{qtdSel}</b><i>{aberto ? '▴' : '▾'}</i>
+      </button>
+      {aberto && (
+        <div className="sn-lista" role="listbox" aria-multiselectable="true">
+          <div className="sn-acoes">
+            <button type="button" onClick={() => onMudar([])}>Todos</button>
+            <button type="button" onClick={() => setAberto(false)}>Pronto</button>
+          </div>
+          {numeros.map((n) => (
+            <label key={n.phone_number_id} className="sn-item" title={n.display_phone_number ?? undefined}>
+              <input type="checkbox" checked={escolhidos.includes(n.phone_number_id)} onChange={() => alternar(n.phone_number_id)} />
+              <span>{nomeNumero(n)}</span>
+              <b>{qtd[n.phone_number_id] ?? 0}</b>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ===== Filtro por dia em que o lead chegou ===== */
+function FiltroChegada({ dia, onMudar, qtd }: { dia: string | null; onMudar: (d: string | null) => void; qtd: Record<string, number> }) {
+  const hoje = hojeLocal();
+  const ontem = somaDias(hoje, -1);
+  const outro = dia && dia !== hoje && dia !== ontem;
+  return (
+    <div className="fc" role="group" aria-label="Filtrar pelo dia em que o cliente chegou">
+      <span>Chegaram</span>
+      <button type="button" className={`wa-chip ${!dia ? 'ativo' : ''}`} onClick={() => onMudar(null)}>Todos</button>
+      <button type="button" className={`wa-chip ${dia === hoje ? 'ativo' : ''}`} onClick={() => onMudar(dia === hoje ? null : hoje)}>Hoje <b>{qtd[hoje] ?? 0}</b></button>
+      <button type="button" className={`wa-chip ${dia === ontem ? 'ativo' : ''}`} onClick={() => onMudar(dia === ontem ? null : ontem)}>Ontem <b>{qtd[ontem] ?? 0}</b></button>
+      <label className={`wa-chip fc-data ${outro ? 'ativo' : ''}`} title="Escolher um dia">
+        📅 {outro ? <>{dataCurta(dia!)} <b>{qtd[dia!] ?? 0}</b></> : 'Outro dia'}
+        <input type="date" max={hoje} value={outro ? dia! : ''} onChange={(e) => onMudar(e.target.value || null)} />
+      </label>
+    </div>
+  );
+}
 
 /* ===== Aba Indicação (programa Indique e ganhe da loja) ===== */
 const INDICACAO_URL = API.replace(/\/painel\/?$/, '/indicacao-painel');
@@ -9342,29 +9402,45 @@ export default function PainelPage() {
   );
 
   // Filtro por número de WhatsApp (só aparece com mais de um número conectado)
-  const [filtroNumero, setFiltroNumero] = useState<string | null>(null);
+  // Vários números podem ser escolhidos de uma vez (lista vazia = todos)
+  const [filtroNumeros, setFiltroNumeros] = useState<string[]>([]);
   const numeroPadrao = numeros[0]?.phone_number_id ?? null;
+  const filtroNumero = filtroNumeros.length === 1 ? filtroNumeros[0] : null;
   const doNumero = useMemo(
-    () => (filtroNumero && variosNumeros ? conversas.filter((c) => (c.numero_id ?? numeroPadrao) === filtroNumero) : conversas),
-    [conversas, filtroNumero, variosNumeros, numeroPadrao]
+    () => (filtroNumeros.length && variosNumeros ? conversas.filter((c) => filtroNumeros.includes((c.numero_id ?? numeroPadrao) ?? '')) : conversas),
+    [conversas, filtroNumeros, variosNumeros, numeroPadrao]
   );
+  const qtdPorNumero = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const c of conversas) { const k = (c.numero_id ?? numeroPadrao) ?? ''; m[k] = (m[k] ?? 0) + 1; }
+    return m;
+  }, [conversas, numeroPadrao]);
+  // Filtro por dia em que o lead chegou (primeira mensagem), só na lista de conversas
+  const [filtroDia, setFiltroDia] = useState<string | null>(null);
+  const diaChegada = (c: Conversa) => (c.chegou_em ? new Date(c.chegou_em).toLocaleDateString('en-CA', { timeZone: TZ }) : '');
+  const qtdPorDia = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const c of doNumero) { const d = diaChegada(c); if (d) m[d] = (m[d] ?? 0) + 1; }
+    return m;
+  }, [doNumero]); // eslint-disable-line react-hooks/exhaustive-deps
+  const daLista = useMemo(() => (filtroDia ? doNumero.filter((c) => diaChegada(c) === filtroDia) : doNumero), [doNumero, filtroDia]); // eslint-disable-line react-hooks/exhaustive-deps
   const contagem = useMemo(() => {
     const m: Record<string, number> = {};
-    for (const c of doNumero) m[c.etapa] = (m[c.etapa] ?? 0) + 1;
+    for (const c of daLista) m[c.etapa] = (m[c.etapa] ?? 0) + 1;
     return m;
-  }, [doNumero]);
+  }, [daLista]);
 
   const buscadas = useMemo(() => {
     const b = busca.trim().toLowerCase();
-    if (!b) return doNumero;
+    if (!b) return daLista;
     const digitos = b.replace(/\D/g, '');
-    return doNumero.filter((c) => (c.nome ?? '').toLowerCase().includes(b) || (c.instagram ?? '').includes(b.replace(/^@/, '')) || (digitos && c.tel.includes(digitos)));
-  }, [doNumero, busca]);
+    return daLista.filter((c) => (c.nome ?? '').toLowerCase().includes(b) || (c.instagram ?? '').includes(b.replace(/^@/, '')) || (digitos && c.tel.includes(digitos)));
+  }, [daLista, busca]);
 
   // Não lida = tem mensagem nova ou foi marcada como não lida. A conversa aberta continua na lista.
   const ehNaoLida = (c: Conversa) => c.nao_lidas > 0 || Boolean(c.marcada_nao_lida);
-  const qtdNaoLidas = useMemo(() => doNumero.filter((c) => ehNaoLida(c) && c.tel !== aberta).length, [doNumero, aberta]);
-  const qtdPrioridade = useMemo(() => doNumero.filter((c) => c.prioridade).length, [doNumero]);
+  const qtdNaoLidas = useMemo(() => daLista.filter((c) => ehNaoLida(c) && c.tel !== aberta).length, [daLista, aberta]);
+  const qtdPrioridade = useMemo(() => daLista.filter((c) => c.prioridade).length, [daLista]);
   const filtradas = useMemo(
     () => buscadas.filter((c) =>
       (!filtroEtapa || c.etapa === filtroEtapa) && (!soNaoLidas || ehNaoLida(c) || c.tel === aberta) && (!soPrioridade || c.prioridade || c.tel === aberta))
@@ -9668,23 +9744,16 @@ export default function PainelPage() {
                     <input placeholder="Pesquisar nome, @ ou número" value={busca} onChange={(e) => setBusca(e.target.value)} />
                   </div>
                 </div>
-                {variosNumeros && (
-                  <div className="wa-filtro-numeros" role="group" aria-label="Filtrar por número de WhatsApp">
-                    <span>Número</span>
-                    <button className={`wa-chip ${!filtroNumero ? 'ativo' : ''}`} onClick={() => setFiltroNumero(null)}>Todos</button>
-                    {numeros.map((n) => (
-                      <button key={n.phone_number_id} className={`wa-chip ${filtroNumero === n.phone_number_id ? 'ativo' : ''}`}
-                        title={n.display_phone_number ?? undefined}
-                        onClick={() => setFiltroNumero(filtroNumero === n.phone_number_id ? null : n.phone_number_id)}>
-                        {nomeNumero(n)} <b>{conversas.filter((c) => (c.numero_id ?? numeroPadrao) === n.phone_number_id).length}</b>
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <div className="wa-filtros-linha">
+                  {variosNumeros && (
+                    <SeletorNumeros numeros={numeros} escolhidos={filtroNumeros} onMudar={setFiltroNumeros} qtd={qtdPorNumero} total={conversas.length} />
+                  )}
+                  <FiltroChegada dia={filtroDia} onMudar={setFiltroDia} qtd={qtdPorDia} />
+                </div>
                 {/* Barra do pipeline: leads por etapa, toque para filtrar */}
                 <div className="wa-barra-pipeline">
                   <button className={`wa-chip ${!filtroEtapa && !soNaoLidas && !soPrioridade ? 'ativo' : ''}`} onClick={() => { setFiltroEtapa(null); setSoNaoLidas(false); setSoPrioridade(false); }}>
-                    Todos <b>{doNumero.length}</b>
+                    Todos <b>{daLista.length}</b>
                   </button>
                   <button className={`wa-chip wa-chip-naolida ${soNaoLidas ? 'ativo' : ''}`} onClick={() => setSoNaoLidas((v) => !v)}>
                     Não lidas <b>{qtdNaoLidas}</b>
@@ -9986,16 +10055,8 @@ export default function PainelPage() {
                 <button className="wa-link so-celular" onClick={() => sair()}>Sair</button>
               </header>
               {variosNumeros && (
-                <div className="wa-filtro-numeros wa-pipe-numeros" role="group" aria-label="Ver o pipeline de um número">
-                  <span>Número</span>
-                  <button className={`wa-chip ${!filtroNumero ? 'ativo' : ''}`} onClick={() => setFiltroNumero(null)}>Todos <b>{conversas.length}</b></button>
-                  {numeros.map((n) => (
-                    <button key={n.phone_number_id} className={`wa-chip ${filtroNumero === n.phone_number_id ? 'ativo' : ''}`}
-                      title={n.display_phone_number ?? undefined}
-                      onClick={() => setFiltroNumero(filtroNumero === n.phone_number_id ? null : n.phone_number_id)}>
-                      {nomeNumero(n)} <b>{conversas.filter((c) => (c.numero_id ?? numeroPadrao) === n.phone_number_id).length}</b>
-                    </button>
-                  ))}
+                <div className="wa-filtros-linha wa-pipe-numeros">
+                  <SeletorNumeros numeros={numeros} escolhidos={filtroNumeros} onMudar={setFiltroNumeros} qtd={qtdPorNumero} total={conversas.length} />
                 </div>
               )}
               {aviso && <div className="wa-faixa wa-faixa-erro" onClick={() => setAviso('')}>{aviso}</div>}
@@ -11437,6 +11498,26 @@ function Estilos() {
       .wa-pipe-numeros { padding: 10px 16px 0; }
       .wa-filtro-numeros > span, .com-numeros > span { font-size: 12px; font-weight: 600; color: var(--wa-texto-2); text-transform: uppercase; letter-spacing: .04em; margin-right: 2px; }
       .com-numeros small { flex-basis: 100%; color: var(--wa-texto-2); font-size: 12.5px; }
+      .wa-filtros-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px 0; }
+      .wa-pipe-numeros.wa-filtros-linha { padding: 10px 16px 0; }
+      .sn { position: relative; }
+      .sn-botao { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #d1d7db; background: #fff; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13.5px; color: var(--wa-texto); cursor: pointer; max-width: 240px; }
+      .sn-botao span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .sn-botao b { font-size: 12px; color: var(--wa-texto-2); font-weight: 600; }
+      .sn-botao i { font-style: normal; font-size: 11px; color: var(--wa-texto-2); }
+      .sn-botao.ativo { border-color: var(--wa-verde); background: #f4edff; color: var(--wa-verde-escuro); font-weight: 600; }
+      .sn-lista { position: absolute; z-index: 60; top: calc(100% + 6px); left: 0; width: 250px; max-height: 360px; overflow-y: auto; background: #fff; border: 1px solid var(--wa-borda); border-radius: 14px; box-shadow: 0 14px 40px rgba(40,10,90,.18); padding: 6px; }
+      .sn-acoes { display: flex; justify-content: space-between; padding: 4px 6px 6px; border-bottom: 1px solid var(--wa-borda); margin-bottom: 4px; position: sticky; top: -6px; background: #fff; }
+      .sn-acoes button { border: 0; background: none; color: var(--wa-verde); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px; }
+      .sn-item { display: flex; align-items: center; gap: 10px; padding: 8px 8px; border-radius: 10px; font-size: 14px; cursor: pointer; }
+      .sn-item:hover { background: #f8f4ff; }
+      .sn-item input { width: 17px; height: 17px; accent-color: var(--wa-verde); margin: 0; }
+      .sn-item span { flex: 1; }
+      .sn-item b { font-size: 12px; color: var(--wa-texto-2); font-weight: 600; }
+      .fc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+      .fc > span { font-size: 12px; font-weight: 600; color: var(--wa-texto-2); text-transform: uppercase; letter-spacing: .04em; margin-right: 2px; }
+      .fc-data { position: relative; cursor: pointer; }
+      .fc-data input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 
       /* ===== Tiques de entrega e alerta de número ===== */
       .wa-tique { display: inline-block; vertical-align: -1px; margin-left: 4px; color: #8a7fa6; }
