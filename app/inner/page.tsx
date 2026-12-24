@@ -177,7 +177,83 @@ function SeloRede({ rede, grande }: { rede: Rede; grande?: boolean }) {
 }
 
 /* ===== Página ===== */
+
+// App da loja: registra o service worker, guarda o convite de instalação (Android) e mostra o passo a passo no iPhone
+type EventoInstalar = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+function useAppLoja() {
+  const [convite, setConvite] = useState<EventoInstalar | null>(null);
+  const [instalado, setInstalado] = useState(true);
+  const [ios, setIos] = useState(false);
+  useEffect(() => {
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
+    setInstalado(standalone);
+    setIos(/iphone|ipad|ipod/i.test(navigator.userAgent) && !/crios|fxios/i.test(navigator.userAgent));
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/loja-sw.js', { scope: '/' }).catch(() => {});
+    const antes = (e: Event) => { e.preventDefault(); setConvite(e as EventoInstalar); };
+    const feito = () => { setInstalado(true); setConvite(null); };
+    window.addEventListener('beforeinstallprompt', antes);
+    window.addEventListener('appinstalled', feito);
+    return () => { window.removeEventListener('beforeinstallprompt', antes); window.removeEventListener('appinstalled', feito); };
+  }, []);
+  return { convite, instalado, ios, setConvite };
+}
+
+const CHAVE_APP_FECHADO = 'inner_app_fechado';
+function ConviteApp({ app, abrirAjuda }: { app: ReturnType<typeof useAppLoja>; abrirAjuda: () => void }) {
+  const [fechado, setFechado] = useState(true);
+  useEffect(() => {
+    let f = false;
+    try { const v = Number(localStorage.getItem(CHAVE_APP_FECHADO) ?? 0); f = Date.now() - v < 7 * 86400_000; } catch { /* sem storage */ }
+    setFechado(f);
+  }, []);
+  const celular = typeof window !== 'undefined' && window.matchMedia('(max-width: 820px)').matches;
+  if (app.instalado || fechado || !celular || (!app.convite && !app.ios)) return null;
+  const fechar = () => { setFechado(true); try { localStorage.setItem(CHAVE_APP_FECHADO, String(Date.now())); } catch { /* sem storage */ } };
+  const instalar = async () => {
+    if (app.convite) { await app.convite.prompt(); const r = await app.convite.userChoice; if (r.outcome === 'accepted') app.setConvite(null); else fechar(); }
+    else abrirAjuda();
+  };
+  return (
+    <div className="in-app-faixa" role="region" aria-label="App da Inner">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/loja-192.png" alt="" width={40} height={40} />
+      <div className="in-app-faixa-txt"><b>App da Inner</b><span>Peça e acompanhe seus pedidos com 1 toque</span></div>
+      <button className="in-app-faixa-bt" onClick={instalar}>Instalar</button>
+      <button className="in-app-faixa-x" onClick={fechar} aria-label="Fechar">×</button>
+    </div>
+  );
+}
+
+function AjudaApp({ ios, onFechar }: { ios: boolean; onFechar: () => void }) {
+  return (
+    <div className="in-modal-fundo" onClick={onFechar}>
+      <div className="in-modal in-app-ajuda" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Instalar o app">
+        <header><b>App da Inner</b><button type="button" className="in-x" onClick={onFechar} aria-label="Fechar">✕</button></header>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/loja-192.png" alt="" width={64} height={64} />
+        <h3>Instale o app da Inner</h3>
+        {ios ? (
+          <ol>
+            <li>Abra este site no <b>Safari</b>.</li>
+            <li>Toque em <b>Compartilhar</b> (o quadrado com a seta para cima).</li>
+            <li>Escolha <b>Adicionar à Tela de Início</b> e toque em <b>Adicionar</b>.</li>
+          </ol>
+        ) : (
+          <ol>
+            <li>Abra este site no <b>Chrome</b>.</li>
+            <li>Toque nos <b>3 pontinhos</b> no canto de cima.</li>
+            <li>Escolha <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.</li>
+          </ol>
+        )}
+        <p>Pronto: o ícone da Inner fica na sua tela, e você faz novos pedidos, acompanha os atuais e pega seu link de indicação com 1 toque.</p>
+      </div>
+    </div>
+  );
+}
+
 export default function LojaInner() {
+  const app = useAppLoja();
+  const [ajudaApp, setAjudaApp] = useState(false);
   const [tela, setTela] = useState<Tela>({ tipo: 'inicio' });
   const [pacotes, setPacotes] = useState<Pacote[] | null>(null);
   const [whats, setWhats] = useState('');
@@ -286,6 +362,7 @@ export default function LojaInner() {
       {presente !== null && tela.tipo !== 'indique' && (
         <div className="in-faixa-presente">🎁 Você chegou pela indicação de um amigo: <b>{presente}% de desconto</b> nas suas primeiras compras. O desconto aparece no checkout.</div>
       )}
+      <ConviteApp app={app} abrirAjuda={() => setAjudaApp(true)} />
       <main>
         {erro && <div className="in-largura"><div className="in-alerta">{erro}</div></div>}
         {tela.tipo === 'inicio' && <Inicio pacotes={pacotes} onComprar={setComprando} />}
@@ -312,6 +389,7 @@ export default function LojaInner() {
             <a href="#/indique">Indique e ganhe</a>
             {whats && <a href={linkWhats('Olá! Vim pelo site da Inner.')} target="_blank" rel="noreferrer">WhatsApp</a>}
             <a href="https://www.instagram.com/inner_solucoes" target="_blank" rel="noreferrer">Instagram @inner_solucoes</a>
+            {!app.instalado && <button className="in-link" onClick={async () => { if (app.convite) { await app.convite.prompt(); app.setConvite(null); } else setAjudaApp(true); }}>Baixar o app</button>}
             <button className="in-link" onClick={() => setTermos(true)}>Termos e privacidade</button>
           </div>
         </div>
@@ -327,6 +405,7 @@ export default function LojaInner() {
       <AvisosCompras compras={compras} pausado={termos} gatilho={gatilho} />
       {comprando && <Checkout pacote={comprando} onFechar={() => setComprando(null)} onTermos={() => setTermos(true)} />}
       {termos && <Termos onFechar={() => setTermos(false)} />}
+      {ajudaApp && <AjudaApp ios={app.ios} onFechar={() => setAjudaApp(false)} />}
     </div>
   );
 }
@@ -1601,6 +1680,19 @@ function Estilo() {
       .in-carregando { padding: 40px 0; color: var(--in-texto-2); text-align: center; }
       .in-alerta { background: #fdecec; border: 1px solid #f5b5b5; color: #a12121; padding: 10px 14px; border-radius: 12px; font-size: 14px; margin: 12px 0; }
 
+      .in-app-faixa { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #0f0f11; color: #fff; }
+      .in-app-faixa img { border-radius: 10px; flex: none; }
+      .in-app-faixa-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+      .in-app-faixa-txt b { font-size: 14px; }
+      .in-app-faixa-txt span { font-size: 12.5px; color: #c9c9d1; }
+      .in-app-faixa-bt { flex: none; border: 0; border-radius: 999px; padding: 8px 16px; background: #e3262f; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }
+      .in-app-faixa-x { flex: none; border: 0; background: transparent; color: #9a9aa5; font-size: 22px; line-height: 1; padding: 4px 6px; cursor: pointer; }
+      .in-app-ajuda { align-items: center; text-align: center; }
+      .in-app-ajuda header { align-self: stretch; display: flex; justify-content: space-between; align-items: center; }
+      .in-app-ajuda img { border-radius: 16px; }
+      .in-app-ajuda h3 { margin: 0; font-size: 20px; }
+      .in-app-ajuda ol { text-align: left; margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; font-size: 15px; }
+      .in-app-ajuda p { margin: 0; color: var(--in-texto-2); font-size: 14px; }
       .in-modal-fundo { position: fixed; inset: 0; z-index: 60; background: rgba(27,11,64,.45); backdrop-filter: blur(3px); display: grid; place-items: center; padding: 16px; }
       .in-modal { width: 100%; max-width: 460px; max-height: calc(100dvh - 32px); overflow-y: auto; background: #fff; border-radius: 24px; padding: 20px; display: flex; flex-direction: column; gap: 14px; color: var(--in-texto); box-shadow: 0 30px 80px -20px rgba(27,11,64,.45); }
       .in-modal header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

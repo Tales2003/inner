@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
 
 const PIXEL_META = '1142632715225434';
@@ -12,8 +12,11 @@ export const metadata: Metadata = {
   icons: {
     icon: [{ url: '/inner-icone.png', type: 'image/png' }, { url: '/inner-icone.svg', type: 'image/svg+xml' }],
     shortcut: '/inner-icone.png',
-    apple: '/inner-icone.png',
+    apple: '/loja-180.png',
   },
+  // App da loja: instalável no celular (Android pelo Chrome, iPhone pelo Safari em Adicionar à Tela de Início)
+  manifest: '/loja.webmanifest',
+  appleWebApp: { capable: true, title: 'Inner', statusBarStyle: 'black' },
   openGraph: {
     title: 'Inner | Engajamento para Instagram',
     description: 'Curtidas, seguidores e visualizações brasileiras. Pagamento por Pix.',
@@ -23,6 +26,8 @@ export const metadata: Metadata = {
     type: 'website',
   },
 };
+
+export const viewport: Viewport = { themeColor: '#0f0f11' };
 
 // Pixel da Meta da loja: PageView aqui; ViewContent, InitiateCheckout, AddPaymentInfo e Purchase em page.tsx
 export default function LayoutInner({ children }: { children: React.ReactNode }) {
