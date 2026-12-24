@@ -362,7 +362,7 @@ export default function LojaInner() {
       {presente !== null && tela.tipo !== 'indique' && (
         <div className="in-faixa-presente">🎁 Você chegou pela indicação de um amigo: <b>{presente}% de desconto</b> nas suas primeiras compras. O desconto aparece no checkout.</div>
       )}
-      <ConviteApp app={app} abrirAjuda={() => setAjudaApp(true)} />
+      {/* Faixa de convite do app desligada por enquanto: <ConviteApp app={app} abrirAjuda={() => setAjudaApp(true)} /> */}
       <main>
         {erro && <div className="in-largura"><div className="in-alerta">{erro}</div></div>}
         {tela.tipo === 'inicio' && <Inicio pacotes={pacotes} onComprar={setComprando} />}
