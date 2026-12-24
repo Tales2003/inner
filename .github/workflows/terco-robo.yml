@@ -48,7 +48,7 @@ jobs:
             [ "$ACAO" = desfazer ] && lista="$(echo "$lista" | tac)"
             for p in $lista; do
               marca="$(head -1 "$p" | sed -n 's/^# marca: //p')"; test -n "$marca"
-              if grep -qF "$marca" index.ts; then tem=1; else tem=0; fi
+              if grep -qF "$marca" *.ts; then tem=1; else tem=0; fi
               if [ "$ACAO" = aplicar ] && [ $tem = 0 ]; then
                 echo "Aplicando $(basename "$p")"; patch -p1 --forward --fuzz=0 --no-backup-if-mismatch < "$p"; echo "$3=1" >> "$GITHUB_ENV"
               elif [ "$ACAO" = desfazer ] && [ $tem = 1 ]; then

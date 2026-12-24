@@ -1,0 +1,50 @@
+# marca: telsDoAviso
+--- a/index.ts	2026-12-24 10:15:53.072880450 -0300
++++ b/index.ts	2026-12-24 10:15:53.074265736 -0300
+@@ -76,7 +76,7 @@
+   const compra = l.tipo === "compra";
+   const { http, j } = compra
+     ? await chamarApi("/acessos", { pedido_id: `terco-${l.id}`, email: l.email, produtos: [l.produto], ...(l.nome ? { nome: l.nome } : {}), whatsapp: l.tel, ...(l.valor ? { valor_centavos: Math.round(Number(l.valor) * 100) } : {}) })
+-    : await chamarApi("/testes", { email: l.email, ...(l.nome ? { nome: l.nome } : {}), whatsapp: l.tel });
++    : await chamarApi("/testes", { whatsapp: l.tel, ...(l.email ? { email: l.email } : {}), ...(l.nome ? { nome: l.nome } : {}) });
+   const salvar = async (d: Linha) => { await db.from("terco_liberacoes").update({ ...d, atualizado_em: agora() }).eq("id", l.id); return { ...l, ...d }; };
+   await log(http === 200 ? "api_ok" : "api_erro", l.tel, `${l.tipo} ${l.id}`, { http, codigo: j?.codigo ?? null, status: j?.status ?? null, repetido: j?.repetido ?? null });
+ 
+@@ -241,8 +241,10 @@
+ }
+ 
+ async function teste(b: any) {
+-  const email = String(b.email ?? "").trim().toLowerCase();
+-  if (!RE_EMAIL.test(email)) return { ok: false, instrucao: "O e-mail está incompleto. Peça com carinho para mandar de novo, completinho." };
++  // Desde 24/12/2026 o teste é pelo número do WhatsApp (login no app). O e-mail é opcional.
++  const e = String(b.email ?? "").trim().toLowerCase();
++  const email = RE_EMAIL.test(e) ? e : null;
++  if (!/^\d{12,13}$/.test(String(b.tel ?? ""))) return { ok: false, instrucao: "Não deu para identificar o número desta conversa. Chame marcar_prioridade." };
+   const { data: ja } = await db.from("terco_liberacoes").select("*").eq("tel", b.tel).eq("tipo", "teste").limit(1);
+   let l: Linha | undefined = ja?.[0];
+   if (!l) {
+@@ -257,6 +259,16 @@
+   return { ok: true, situacao: "liberando", instrucao: "O teste está sendo liberado. Diga que os dados chegam por aqui em alguns minutos. Não invente link nem senha." };
+ }
+ 
++// Telefones possíveis do aviso (com e sem o 9 do celular, com e sem 55)
++function telsDoAviso(b: any): string[] {
++  const d = String(b.whatsapp ?? b.login ?? b.telefone ?? "").replace(/\D/g, "");
++  if (d.length < 10) return [];
++  const n = d.startsWith("55") && d.length >= 12 ? d : `55${d}`;
++  const ddd = n.slice(2, 4), resto = n.slice(4);
++  const com9 = resto.length === 8 ? `9${resto}` : resto, sem9 = resto.length === 9 && resto.startsWith("9") ? resto.slice(1) : resto;
++  return [...new Set([n, `55${ddd}${com9}`, `55${ddd}${sem9}`])];
++}
++
+ // ===== Order bump =====
+ // 1ª oferta: 15 min de conversa parada depois que a pessoa abriu o app. As próximas: 15 min depois de comprar a anterior.
+ async function rodarOferta() {
+@@ -312,6 +324,7 @@
+   const id = Number(String(b.pedido_id ?? "").match(/^terco-(\d+)$/)?.[1]);
+   let q = db.from("terco_liberacoes").update({ primeiro_acesso_em: quando, atualizado_em: agora() }).is("primeiro_acesso_em", null);
+   if (b.tipo === "acesso" && id) q = q.eq("id", id);
++  else if (b.tipo === "teste" && telsDoAviso(b).length) q = q.eq("tipo", "teste").in("tel", telsDoAviso(b));
+   else if (b.tipo === "teste" && b.email) q = q.eq("tipo", "teste").eq("email", String(b.email).toLowerCase());
+   else return json({ ok: true });
+   const { data, error } = await q.select("id,tel");

@@ -1,0 +1,12 @@
+# marca: pelo número do WhatsApp desta conversa, que é o login
+--- a/parte1.ts	2026-12-24 10:15:53.050339717 -0300
++++ b/parte1.ts	2026-12-24 10:15:53.065216844 -0300
+@@ -749,7 +749,7 @@
+     produto: { type: "string", enum: ["santo-terco", "novena", "misericordia", "falecidos", "liturgia"], description: "santo-terco na compra principal; nas compras seguintes, o produto que ele aceitou: novena (Novena guiada), misericordia (Terço da Misericórdia), falecidos (Terço pelos falecidos) ou liturgia (Liturgia Diária)" },
+     email: { type: "string", description: "e-mail que o cliente escreveu nesta conversa, se já informou" } }, required: ["produto"] } } },
+   { type: "function", function: { name: "terco_email", description: "Registra o e-mail de quem já pagou, para liberar o acesso. Use o e-mail exatamente como o cliente escreveu.", parameters: { type: "object", properties: { email: { type: "string" } }, required: ["email"] } } },
+-  { type: "function", function: { name: "terco_teste", description: "Libera o teste grátis (um terço completo) no e-mail informado por quem ainda não comprou. Só chame quando o cliente aceitar o teste e mandar o e-mail.", parameters: { type: "object", properties: { email: { type: "string" } }, required: ["email"] } } },
++  { type: "function", function: { name: "terco_teste", description: "Libera o teste grátis (um terço completo, vale 48 horas) pelo número do WhatsApp desta conversa, que é o login no app. Não precisa de e-mail. Chame assim que a pessoa aceitar o teste. A ferramenta já envia ao cliente o link que entra direto e a senha.", parameters: { type: "object", properties: {}, required: [] } } },
+ ];
+ 
+ export async function chamarTerco(canal: Canal, tel: string, acao: string, args: any) {
