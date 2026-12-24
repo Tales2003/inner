@@ -78,7 +78,7 @@ function Detalhe({ codigo }: { codigo: string }) {
         )}
         {pedido.pendencia && (
           <p style={{ margin: '18px 0 0', padding: 12, borderRadius: 10, background: 'rgba(240,82,9,.12)', border: `1px solid ${COR}`, fontSize: 14 }}>
-            {pedido.pendencia} <a href={`https://loja.innersocial.com.br/?pedido=${pedido.codigo}`} style={{ color: '#fff', fontWeight: 700 }}>Corrigir o link</a>
+            {pedido.pendencia} <a href={`https://innersocial.com.br/?pedido=${pedido.codigo}`} style={{ color: '#fff', fontWeight: 700 }}>Corrigir o link</a>
           </p>
         )}
         {pedido.aviso && <p style={{ margin: '18px 0 0', fontSize: 14, color: 'rgba(255,255,255,.75)' }}>{pedido.aviso}</p>}

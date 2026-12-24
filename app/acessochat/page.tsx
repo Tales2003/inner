@@ -3780,7 +3780,7 @@ function FollowupConfig({ senha, onErro, inicio, fim }: { senha: string; onErro:
 type CfgLoja = { ativo: boolean; minutos: number; ate: number; texto: string };
 type CfgF3 = { ativo: boolean; de: number; ate: number; intervalo: number; numeros: string[]; imagem_url: string | null; texto: string };
 type CfgF4 = { ativo: boolean; de: number; ate: number; intervalo: number; texto: string; video_url?: string | null };
-const VIDEO_F4_PADRAO = 'https://loja.innersocial.com.br/inner/como-funciona.mp4';
+const VIDEO_F4_PADRAO = 'https://innersocial.com.br/inner/como-funciona.mp4';
 type DadosEspeciais = { loja: CfgLoja; f3: CfgF3; f4: CfgF4; numeros: { phone_number_id: string; rotulo: string }[] };
 
 function TesteEspecial({ senha, corpo, pronto, url }: { senha: string; corpo: (tel: string) => Record<string, unknown>; pronto: boolean; url?: string }) {
@@ -4218,7 +4218,7 @@ const STATUS_LOJA: { id: string; nome: string; cor: string }[] = [
 ];
 const REDES_LOJA = ['instagram', 'tiktok', 'kwai', 'facebook', 'youtube', 'whatsapp', 'x'];
 const NOME_REDE: Record<string, string> = { instagram: 'Instagram', tiktok: 'TikTok', kwai: 'Kwai', facebook: 'Facebook', youtube: 'YouTube', whatsapp: 'WhatsApp', x: 'X (Twitter)' };
-const SITE_LOJA = 'https://loja.innersocial.com.br';
+const SITE_LOJA = 'https://innersocial.com.br';
 
 /* ===== Loja > Disparos: lembrete no WhatsApp para Pix gerado e não pago ===== */
 type CfgLembrete = { ativo: boolean; valor_minimo: number; minutos: number; ate_horas: number; template: string };
@@ -4316,7 +4316,7 @@ function AbaLoja({ senha, onErro }: { senha: string; onErro: (e: unknown) => voi
         <div className="adm-topo">
           <div>
             <h2>Loja</h2>
-            <p>Pedidos do site <a href={SITE_LOJA} target="_blank" rel="noreferrer">loja.innersocial.com.br</a>, clientes, pacotes e pagamento.</p>
+            <p>Pedidos do site <a href={SITE_LOJA} target="_blank" rel="noreferrer">innersocial.com.br</a>, clientes, pacotes e pagamento.</p>
           </div>
         </div>
         <div className="mel-filtros">
@@ -8815,7 +8815,7 @@ function PedidosTravados({ senha, onErro, onAbrirConversa, onContagem }: { senha
   async function cobrar(p: Travado) {
     setOcupado(p.id);
     const texto = p.loja && p.codigo
-      ? `Oi${p.nome ? `, ${p.nome.split(' ')[0]}` : ''}! Seu pedido ${p.codigo} está pago, mas ainda não conseguimos enviar porque o link não está certo. Toque aqui, coloque o link correto e ele já começa: https://loja.innersocial.com.br/?pedido=${p.codigo}`
+      ? `Oi${p.nome ? `, ${p.nome.split(' ')[0]}` : ''}! Seu pedido ${p.codigo} está pago, mas ainda não conseguimos enviar porque o link não está certo. Toque aqui, coloque o link correto e ele já começa: https://innersocial.com.br/?pedido=${p.codigo}`
       : `Oi${p.nome ? `, ${p.nome.split(' ')[0]}` : ''}! Seu pedido${p.pacote ? ` (${p.pacote})` : ''} está pago, só falta o link certo da publicação para começar. Pode me mandar aqui?`;
     try {
       await chamar(senha, { acao: 'enviar', tel: p.tel, texto });

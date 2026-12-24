@@ -1,18 +1,20 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-// Loja da Inner:
-//   loja.innersocial.com.br/          -> mostra a loja (/inner), com o endereço limpo
-//   loja.innersocial.com.br/inner     -> manda para loja.innersocial.com.br/
-//   loja.innersocial.com.br/qualquer  -> manda para a página inicial da loja
-// O mesmo vale para upfollow.com.br.
-// innersocial.com.br e www.innersocial.com.br vão para a loja (mantém ?pedido= e ?servico= dos links).
+// Loja da Inner (endereço principal: innersocial.com.br):
+//   innersocial.com.br/            -> mostra a loja (/inner), com o endereço limpo
+//   innersocial.com.br/inner       -> manda para innersocial.com.br/
+//   innersocial.com.br/viralize/*  -> abre as próprias páginas
+//   innersocial.com.br/qualquer    -> manda para a página inicial da loja
+//   www.innersocial.com.br e loja.innersocial.com.br -> mandam para innersocial.com.br com o mesmo caminho e parâmetros
+//     (links antigos com ?pedido=, ?indica=, ?servico= e #/indique continuam funcionando)
+// upfollow.com.br mostra a loja no próprio endereço.
 //
 // Painel de atendimento:
 //   painel.innersocial.com.br/       -> manda para /acessochat
 //   O painel não abre pelos domínios da loja.
-const DOMINIOS_LOJA = ['loja.innersocial.com.br', 'upfollow.com.br', 'www.upfollow.com.br'];
-const DOMINIO_LOJA = 'loja.innersocial.com.br';
-const DOMINIOS_PARA_LOJA = ['innersocial.com.br', 'www.innersocial.com.br'];
+const DOMINIO_LOJA = 'innersocial.com.br';
+const DOMINIOS_LOJA = [DOMINIO_LOJA, 'upfollow.com.br', 'www.upfollow.com.br'];
+const DOMINIOS_PARA_LOJA = ['www.innersocial.com.br', 'loja.innersocial.com.br'];
 const DOMINIO_PAINEL = 'painel.innersocial.com.br';
 
 export function middleware(req: NextRequest) {
@@ -20,17 +22,15 @@ export function middleware(req: NextRequest) {
   const url = req.nextUrl.clone();
   const caminho = url.pathname;
 
-  // Página de anúncio, pedido e acompanhamento: innersocial.com.br/viralize/* abre as próprias páginas (não vai para a loja)
-  if ((DOMINIOS_PARA_LOJA.includes(host) || DOMINIOS_LOJA.includes(host)) && (caminho === '/viralize' || caminho.startsWith('/viralize/'))) {
-    return NextResponse.next();
-  }
-
   if (DOMINIOS_PARA_LOJA.includes(host)) {
+    if (caminho.startsWith('/api/')) return NextResponse.next();
     return NextResponse.redirect(new URL(caminho + url.search, `https://${DOMINIO_LOJA}`), 308);
   }
 
   if (DOMINIOS_LOJA.includes(host)) {
     if (caminho.startsWith('/api/')) return NextResponse.next();
+    // Página de anúncio, pedido e acompanhamento
+    if (caminho === '/viralize' || caminho.startsWith('/viralize/')) return NextResponse.next();
     if (caminho === '/') {
       url.pathname = '/inner';
       return NextResponse.rewrite(url);
