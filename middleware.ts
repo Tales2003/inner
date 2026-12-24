@@ -10,11 +10,12 @@ import { NextResponse, type NextRequest } from 'next/server';
 // upfollow.com.br mostra a loja no próprio endereço.
 //
 // Painel de atendimento:
-//   painel.innersocial.com.br/       -> manda para /acessochat
-//   O painel não abre pelos domínios da loja.
-const DOMINIO_LOJA = 'innersocial.com.br';
-const DOMINIOS_LOJA = [DOMINIO_LOJA, 'upfollow.com.br', 'www.upfollow.com.br'];
-const DOMINIOS_PARA_LOJA = ['www.innersocial.com.br', 'loja.innersocial.com.br'];
+//   innersocial.com.br/acessochat    -> abre o painel
+//   painel.innersocial.com.br/*      -> manda para innersocial.com.br/acessochat
+// A Vercel manda innersocial.com.br para www.innersocial.com.br, então o principal é o www
+const DOMINIO_LOJA = 'www.innersocial.com.br';
+const DOMINIOS_LOJA = [DOMINIO_LOJA, 'innersocial.com.br', 'upfollow.com.br', 'www.upfollow.com.br'];
+const DOMINIOS_PARA_LOJA = ['loja.innersocial.com.br'];
 const DOMINIO_PAINEL = 'painel.innersocial.com.br';
 
 export function middleware(req: NextRequest) {
@@ -31,6 +32,8 @@ export function middleware(req: NextRequest) {
     if (caminho.startsWith('/api/')) return NextResponse.next();
     // Página de anúncio, pedido e acompanhamento
     if (caminho === '/viralize' || caminho.startsWith('/viralize/')) return NextResponse.next();
+    // Painel de atendimento (só no endereço principal)
+    if ((host === DOMINIO_LOJA || host === 'innersocial.com.br') && (caminho === '/acessochat' || caminho.startsWith('/acessochat/'))) return NextResponse.next();
     if (caminho === '/') {
       url.pathname = '/inner';
       return NextResponse.rewrite(url);
@@ -39,8 +42,10 @@ export function middleware(req: NextRequest) {
     return NextResponse.redirect(new URL('/' + url.search, `https://${destino}`), 308);
   }
 
-  if (host === DOMINIO_PAINEL && caminho === '/') {
-    return NextResponse.redirect(new URL('/acessochat' + url.search, req.url), 307);
+  if (host === DOMINIO_PAINEL) {
+    if (caminho.startsWith('/api/')) return NextResponse.next();
+    const destino = caminho.startsWith('/acessochat') ? caminho : '/acessochat';
+    return NextResponse.redirect(new URL(destino + url.search, `https://${DOMINIO_LOJA}`), 308);
   }
 
   return NextResponse.next();
