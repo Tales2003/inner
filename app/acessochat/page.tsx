@@ -4541,16 +4541,18 @@ function FiltroChegada({ dia, onMudar, qtd }: { dia: string | null; onMudar: (d:
   const hoje = hojeLocal();
   const ontem = somaDias(hoje, -1);
   const outro = dia && dia !== hoje && dia !== ontem;
+  const refData = useRef<HTMLInputElement>(null);
   return (
     <div className="fc" role="group" aria-label="Filtrar pelo dia em que o cliente chegou">
       <span>Chegaram</span>
       <button type="button" className={`wa-chip ${!dia ? 'ativo' : ''}`} onClick={() => onMudar(null)}>Todos</button>
       <button type="button" className={`wa-chip ${dia === hoje ? 'ativo' : ''}`} onClick={() => onMudar(dia === hoje ? null : hoje)}>Hoje <b>{qtd[hoje] ?? 0}</b></button>
       <button type="button" className={`wa-chip ${dia === ontem ? 'ativo' : ''}`} onClick={() => onMudar(dia === ontem ? null : ontem)}>Ontem <b>{qtd[ontem] ?? 0}</b></button>
-      <label className={`wa-chip fc-data ${outro ? 'ativo' : ''}`} title="Escolher um dia">
+      <button type="button" className={`wa-chip fc-data ${outro ? 'ativo' : ''}`} title="Escolher um dia"
+        onClick={() => { const el = refData.current; if (!el) return; try { el.showPicker(); } catch { el.focus(); el.click(); } }}>
         📅 {outro ? <>{dataCurta(dia!)} <b>{qtd[dia!] ?? 0}</b></> : 'Outro dia'}
-        <input type="date" max={hoje} value={outro ? dia! : ''} onChange={(e) => onMudar(e.target.value || null)} />
-      </label>
+        <input ref={refData} type="date" max={hoje} value={outro ? dia! : ''} onChange={(e) => onMudar(e.target.value || null)} tabIndex={-1} aria-hidden="true" />
+      </button>
     </div>
   );
 }
@@ -11557,7 +11559,7 @@ function Estilos() {
       .fc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
       .fc > span { font-size: 12px; font-weight: 600; color: var(--wa-texto-2); text-transform: uppercase; letter-spacing: .04em; margin-right: 2px; }
       .fc-data { position: relative; cursor: pointer; }
-      .fc-data input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+      .fc-data input { position: absolute; left: 0; bottom: 0; width: 100%; height: 0; opacity: 0; border: 0; padding: 0; pointer-events: none; }
 
       /* ===== Tiques de entrega e alerta de número ===== */
       .wa-tique { display: inline-block; vertical-align: -1px; margin-left: 4px; color: #8a7fa6; }
@@ -11677,14 +11679,17 @@ function Estilos() {
       @media (min-width: 1441px) { .wa-app { border-radius: 14px; overflow: hidden; } }
 
       /* Trilho lateral escuro */
-      .wa-trilho { background: var(--in-preto); border-right: 1px solid #000; }
+      .wa-trilho { background: var(--in-preto); border-right: 1px solid #000; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+      .wa-trilho::-webkit-scrollbar { display: none; }
+      .wa-trilho .wa-nav-botao { flex: none; }
+      @media (max-height: 940px) { .wa-trilho { gap: 2px; padding: 8px 0; } .wa-trilho .wa-nav-botao { padding: 6px 0; } .wa-trilho-logo { width: 42px; height: 42px; margin-bottom: 4px; } }
       .wa-trilho-logo { width: 46px; height: 46px; border-radius: 12px; background: #fff; border: 0; padding: 9px 6px; box-shadow: none; }
       .wa-trilho-logo svg { width: 100%; height: auto; }
       .wa-trilho .wa-nav-botao { color: #9b9ba3; position: relative; }
       .wa-trilho .wa-nav-botao:hover { background: var(--in-preto-2); color: #fff; }
       .wa-trilho .wa-nav-botao.ativo { background: var(--in-preto-2); color: #fff; }
       .wa-trilho .wa-nav-botao.ativo svg { color: var(--in-vermelho); }
-      .wa-trilho .wa-nav-botao.ativo::before { content: ''; position: absolute; left: -10px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--in-vermelho); }
+      .wa-trilho .wa-nav-botao.ativo::before { content: ''; position: absolute; left: -5px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--in-vermelho); }
       .wa-nav-badge, .wa-badge { background: var(--in-vermelho); color: #fff; }
       .wa-trilho .wa-nav-badge { box-shadow: 0 0 0 2px var(--in-preto); }
 
