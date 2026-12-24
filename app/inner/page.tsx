@@ -1078,7 +1078,8 @@ function PaginaPedido({ codigo, linkWhats }: { codigo: string; linkWhats: (t: st
           {!aguardando && pedido.status !== 'cancelado' && pedido.pagamento !== 'teste' && (
             <a className="in-cta-indique" href="#/indique">
               <b>🎁 Indique e ganhe crédito</b>
-              <span>Seus amigos ganham desconto e você ganha crédito na loja a cada compra deles.</span>
+              <span>Seus amigos ganham 15% de desconto e você ganha 15% de cashback em crédito na loja a cada compra deles.</span>
+              <i className="in-cta-indique-botao">Pegar meu link de indicação →</i>
             </a>
           )}
           <a className="in-botao-sec in-botao-cheio in-suporte" href={linkSuporte(textoSuporte(pedido))} target="_blank" rel="noreferrer">
@@ -1178,7 +1179,8 @@ function MeusPedidos({ linkWhats }: { linkWhats: ((t: string) => string) | null 
         <h1 className="in-titulo-pagina">Meus pedidos</h1>
         <a className="in-cta-indique" href="#/indique">
           <b>🎁 Indique e ganhe crédito</b>
-          <span>Mande seu link para os amigos: eles ganham desconto e você ganha crédito na loja.</span>
+          <span>Mande seu link para os amigos: eles ganham 15% de desconto e você ganha 15% de cashback em crédito na loja.</span>
+          <i className="in-cta-indique-botao">Pegar meu link de indicação →</i>
         </a>
         <form className="in-busca" onSubmit={(e) => { e.preventDefault(); buscar(termo); }}>
           <input value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Código do pedido ou WhatsApp" />
@@ -1569,6 +1571,11 @@ function Estilo() {
       .in-cta-indique { display: flex; flex-direction: column; gap: 2px; margin: 16px 0; padding: 14px 16px; border-radius: 16px; background: linear-gradient(135deg,#fff1f6,#f4edff); border: 1px solid #ead9ff; color: var(--in-texto); text-decoration: none; }
       .in-cta-indique b { font-size: 15.5px; }
       .in-cta-indique span { font-size: 13.5px; color: var(--in-texto-2); }
+      .in-cta-indique { gap: 4px; transition: transform .12s, box-shadow .12s; }
+      .in-cta-indique:hover { transform: translateY(-1px); box-shadow: 0 12px 26px -16px rgba(123,47,247,.55); }
+      .in-cta-indique-botao { align-self: flex-start; margin-top: 10px; font-style: normal; display: inline-flex; align-items: center; gap: 6px;
+        background: var(--in-grad); color: #fff; font-weight: 700; font-size: 14.5px; padding: 10px 18px; border-radius: 999px; box-shadow: 0 10px 22px -12px rgba(214,36,159,.7); }
+      @media (max-width: 560px) { .in-cta-indique-botao { align-self: stretch; justify-content: center; } }
       .in-indique-passos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0 6px; }
       .in-indique-passos div { background: var(--in-suave); border: 1px solid var(--in-borda); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
       .in-indique-passos b { width: 28px; height: 28px; border-radius: 50%; background: var(--in-grad); color: #fff; display: grid; place-items: center; font-size: 14px; }
