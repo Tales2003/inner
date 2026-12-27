@@ -4598,6 +4598,7 @@ function AbaAssistenteOperacao({ senha, papel, onErro }: { senha: string; papel:
   const [imagem, setImagem] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState('');
+  const [arrastando, setArrastando] = useState(false);
   const fimRef = useRef<HTMLDivElement | null>(null);
   const arqRef = useRef<HTMLInputElement | null>(null);
 
@@ -4640,7 +4641,13 @@ function AbaAssistenteOperacao({ senha, papel, onErro }: { senha: string; papel:
 
   const podeAgir = papel !== 'espectador';
   return (
-    <div className="ast">
+    <div
+      className={`ast ${arrastando ? 'arrastando' : ''}`}
+      onDragOver={(e) => { if (Array.from(e.dataTransfer.types).includes('Files')) { e.preventDefault(); setArrastando(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setArrastando(false); }}
+      onDrop={(e) => { e.preventDefault(); setArrastando(false); anexar(Array.from(e.dataTransfer.files).find((f) => f.type.startsWith('image/'))); }}
+    >
+      {arrastando && <div className="ast-solte">Solte o print aqui</div>}
       <div className="ast-lista">
         {!msgs.length && (
           <div className="ast-vazio">
@@ -4696,7 +4703,7 @@ function AbaAssistenteOperacao({ senha, papel, onErro }: { senha: string; papel:
           <input ref={arqRef} type="file" accept="image/*" hidden onChange={(e) => { anexar(e.target.files?.[0]); e.target.value = ''; }} />
           <textarea
             value={texto}
-            placeholder="Peça algo ou cole um print (Ctrl+V)"
+            placeholder="Peça algo, cole (Ctrl+V) ou arraste um print"
             rows={1}
             onChange={(e) => setTexto(e.target.value)}
             onPaste={(e) => { const f = Array.from(e.clipboardData.files ?? []).find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); anexar(f); } }}
@@ -11557,7 +11564,8 @@ function Estilos() {
         background: #f7f8fa; font: inherit; font-size: 12.5px; color: #3b4a54; padding: 5px 6px; }
 
       /* Prompt */
-      .ast { flex: 1; display: flex; flex-direction: column; min-height: 0; background: #f6f6f7; }
+      .ast { flex: 1; display: flex; flex-direction: column; min-height: 0; background: #f6f6f7; position: relative; }
+      .ast-solte { position: absolute; inset: 10px; z-index: 5; border: 2px dashed #e3262f; border-radius: 12px; background: rgba(255,255,255,.88); display: flex; align-items: center; justify-content: center; font-weight: 700; color: #e3262f; font-size: 16px; pointer-events: none; }
       .ast-lista { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
       .ast-vazio { background: #fff; border-radius: 10px; padding: 16px; max-width: 560px; color: #333; font-size: 14px; }
       .ast-vazio ul { margin: 6px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
