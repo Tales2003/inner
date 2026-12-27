@@ -854,6 +854,9 @@ function PaginaRede({ rede, pacotes, onComprar, linkWhats }: {
             {lista.some((p) => p.categoria === atual && p.personalizado) && (
               <p className="in-nota">Você escreve os comentários na hora da compra, um por linha (até {COMENTARIO_MAX} caracteres cada, sem links e sem @).</p>
             )}
+            {/curtidas em coment/i.test(atual ?? '') && (
+              <p className="in-nota">As curtidas vão para o comentário do link que você informar. Para pegar o link do comentário, abra o post no navegador, toque no horário do comentário e copie o endereço.</p>
+            )}
             {/gen[eé]ricos/i.test(atual ?? '') && (
               <p className="in-nota">Comentários prontos, positivos e variados. Para escolher o texto de cada comentário, veja os Comentários personalizados.</p>
             )}
