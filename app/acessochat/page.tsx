@@ -27,7 +27,7 @@ const ETAPAS = [
 type EtapaId = (typeof ETAPAS)[number]['id'];
 const etapaInfo = (id: string) => ETAPAS.find((e) => e.id === id) ?? ETAPAS[0];
 
-type Aba = 'conversas' | 'pipeline' | 'esteira' | 'contingencia' | 'comercial' | 'insights' | 'aprovar' | 'loja' | 'indicacao' | 'disparos' | 'financeiro' | 'ads' | 'prompt' | 'adm';
+type Aba = 'conversas' | 'pipeline' | 'esteira' | 'contingencia' | 'comercial' | 'insights' | 'aprovar' | 'loja' | 'indicacao' | 'assistente' | 'disparos' | 'financeiro' | 'ads' | 'prompt' | 'adm';
 
 type Conversa = {
   tel: string;
@@ -4553,6 +4553,159 @@ function FiltroChegada({ dia, onMudar, qtd }: { dia: string | null; onMudar: (d:
         📅 {outro ? <>{dataCurta(dia!)} <b>{qtd[dia!] ?? 0}</b></> : 'Outro dia'}
         <input ref={refData} type="date" max={hoje} value={outro ? dia! : ''} onChange={(e) => onMudar(e.target.value || null)} tabIndex={-1} aria-hidden="true" />
       </button>
+    </div>
+  );
+}
+
+/* ===== Aba Assistente (pedidos operacionais para a OpenAI, com confirmação antes de agir) ===== */
+const ASSISTENTE_URL = API.replace(/\/painel\/?$/, '/assistente-painel');
+type AcaoAssist = { id: number; ferramenta: string; resumo: string; estado?: 'pendente' | 'executada' | 'cancelada' | 'erro' | 'rodando'; retorno?: string };
+type MsgAssist = { role: 'user' | 'assistant'; content: string; imagem?: string | null; acoes?: AcaoAssist[] };
+const CHAVE_ASSIST_OP = 'inner_assistente_conversa';
+
+async function imagemParaDataUrl(arq: File): Promise<string> {
+  const url = URL.createObjectURL(arq);
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = url; });
+    const esc = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(img.width * esc); cv.height = Math.round(img.height * esc);
+    cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height);
+    return cv.toDataURL('image/jpeg', 0.85);
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function textoResultado(r: unknown): string {
+  const x = r as Record<string, unknown> | null;
+  if (!x) return 'Feito.';
+  if (typeof x.codigo === 'string') {
+    const itens = (x.itens as { nome: string; quantidade: number; pedido_id: string | null; erro: string | null }[] | undefined) ?? [];
+    const falhas = itens.filter((i) => !i.pedido_id);
+    return `Pedido ${x.codigo} criado${itens.length ? `: ${itens.map((i) => `${i.quantidade} ${i.nome}${i.pedido_id ? ` (fornecedor nº ${i.pedido_id})` : ` (erro: ${i.erro})`}`).join(', ')}` : ''}.${falhas.length ? ' Atenção: houve item com erro no fornecedor.' : ''}`;
+  }
+  if (x.enviado) return 'Mensagem enviada.';
+  if (x.agendado) return 'Guardado. Vai ser enviado assim que o cliente responder.';
+  if (typeof x.ia_pausada === 'boolean') return x.ia_pausada ? 'IA pausada para esse cliente.' : 'IA retomada para esse cliente.';
+  if (x.ok) return 'Feito.';
+  return JSON.stringify(x).slice(0, 300);
+}
+
+function AbaAssistenteOperacao({ senha, papel, onErro }: { senha: string; papel: string; onErro: (e: unknown) => void }) {
+  const [msgs, setMsgs] = useState<MsgAssist[]>(() => {
+    try { const s = localStorage.getItem(CHAVE_ASSIST_OP); return s ? JSON.parse(s) : []; } catch { return []; }
+  });
+  const [texto, setTexto] = useState('');
+  const [imagem, setImagem] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState('');
+  const fimRef = useRef<HTMLDivElement | null>(null);
+  const arqRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    try { localStorage.setItem(CHAVE_ASSIST_OP, JSON.stringify(msgs.slice(-30).map((m, i, a) => (i < a.length - 2 ? { ...m, imagem: m.imagem ? 'antes' : null } : m)))); } catch { /* sem storage */ }
+    fimRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [msgs]);
+
+  const anexar = async (arq: File | null | undefined) => {
+    if (!arq || !arq.type.startsWith('image/')) return;
+    try { setImagem(await imagemParaDataUrl(arq)); } catch { setErro('Não consegui ler essa imagem.'); }
+  };
+
+  const enviar = async () => {
+    const t = texto.trim();
+    if ((!t && !imagem) || ocupado) return;
+    const nova: MsgAssist = { role: 'user', content: t, imagem };
+    const lista = [...msgs, nova];
+    setMsgs(lista); setTexto(''); setImagem(null); setOcupado(true); setErro('');
+    try {
+      const corpo = lista.slice(-20).map((m) => ({ role: m.role, content: m.content + (m.acoes?.length ? `\n[Ações: ${m.acoes.map((a) => `${a.resumo} => ${a.estado ?? 'pendente'}${a.retorno ? ` (${a.retorno})` : ''}`).join('; ')}]` : ''), imagem: m.imagem && m.imagem !== "antes" ? m.imagem : null }));
+      const r = await chamar<{ resposta: string; acoes: AcaoAssist[] }>(senha, { mensagens: corpo }, ASSISTENTE_URL);
+      setMsgs((m) => [...m, { role: 'assistant', content: r.resposta, acoes: (r.acoes ?? []).map((a) => ({ ...a, estado: 'pendente' })) }]);
+    } catch (e) {
+      const err = e as Error & { status?: number };
+      if (err.status === 401) onErro(e); else setErro(err.message);
+    } finally { setOcupado(false); }
+  };
+
+  const decidir = async (iMsg: number, acao: AcaoAssist, confirmar: boolean) => {
+    const marcar = (estado: AcaoAssist['estado'], retorno?: string) => setMsgs((m) => m.map((x, i) => (i !== iMsg ? x : { ...x, acoes: x.acoes?.map((a) => (a.id === acao.id ? { ...a, estado, retorno } : a)) })));
+    marcar('rodando');
+    try {
+      const r = await chamar<{ ok: boolean; status: string; resultado?: unknown; erro?: string }>(senha, { acao: confirmar ? 'confirmar' : 'cancelar', id: acao.id }, ASSISTENTE_URL);
+      if (r.status === 'cancelada') marcar('cancelada');
+      else if (r.ok) marcar('executada', textoResultado(r.resultado));
+      else marcar('erro', r.erro ?? 'Falhou');
+    } catch (e) { marcar('erro', (e as Error).message); }
+  };
+
+  const podeAgir = papel !== 'espectador';
+  return (
+    <div className="ast">
+      <div className="ast-lista">
+        {!msgs.length && (
+          <div className="ast-vazio">
+            <b>Assistente da equipe</b>
+            <p>Peça em texto ou mande um print. Exemplos:</p>
+            <ul>
+              {['Como está o pedido IN5DJBYQ no fornecedor?', 'Reenvia as curtidas que faltaram desse pedido (com print)', 'Manda o link de acompanhar o pedido pro 51 99999 0000', 'Pausa a IA desse cliente', 'Quais reposições estão abertas?'].map((x) => (
+                <li key={x}><button className="wa-link" onClick={() => setTexto(x)}>{x}</button></li>
+              ))}
+            </ul>
+            <p className="ast-obs">Nada que gaste dinheiro ou fale com cliente acontece sem você tocar em Confirmar.</p>
+          </div>
+        )}
+        {msgs.map((m, i) => (
+          <div key={i} className={`ast-msg ${m.role === 'user' ? 'eu' : 'ia'}`}>
+            {m.imagem && m.imagem !== 'antes' && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={m.imagem} alt="print enviado" className="ast-print" />
+            )}
+            {m.imagem === 'antes' && <span className="ast-obs">[print]</span>}
+            {m.content && <div className="ast-texto">{m.content}</div>}
+            {m.acoes?.map((a) => (
+              <div key={a.id} className={`ast-acao ${a.estado ?? 'pendente'}`}>
+                <div>{a.resumo}</div>
+                {a.estado === 'pendente' && podeAgir && (
+                  <div className="ast-acao-botoes">
+                    <button className="wa-botao-pri" onClick={() => decidir(i, a, true)}>Confirmar</button>
+                    <button className="wa-link" onClick={() => decidir(i, a, false)}>Cancelar</button>
+                  </div>
+                )}
+                {a.estado === 'rodando' && <b>Executando…</b>}
+                {a.estado === 'executada' && <b>✓ {a.retorno}</b>}
+                {a.estado === 'cancelada' && <b>Cancelada</b>}
+                {a.estado === 'erro' && <b>Erro: {a.retorno}</b>}
+              </div>
+            ))}
+          </div>
+        ))}
+        {ocupado && <div className="ast-msg ia"><div className="ast-texto ast-obs">Pensando…</div></div>}
+        {erro && <div className="wa-prompt-msg erro">{erro}</div>}
+        <div ref={fimRef} />
+      </div>
+      <div className="ast-entrada">
+        {imagem && (
+          <div className="ast-anexo">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={imagem} alt="print" />
+            <button className="wa-link" onClick={() => setImagem(null)}>remover</button>
+          </div>
+        )}
+        <div className="ast-linha">
+          <button className="ast-clip" title="Anexar print" onClick={() => arqRef.current?.click()}>📎</button>
+          <input ref={arqRef} type="file" accept="image/*" hidden onChange={(e) => { anexar(e.target.files?.[0]); e.target.value = ''; }} />
+          <textarea
+            value={texto}
+            placeholder="Peça algo ou cole um print (Ctrl+V)"
+            rows={1}
+            onChange={(e) => setTexto(e.target.value)}
+            onPaste={(e) => { const f = Array.from(e.clipboardData.files ?? []).find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); anexar(f); } }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } }}
+          />
+          <button className="wa-botao-pri" disabled={ocupado || (!texto.trim() && !imagem)} onClick={enviar}>Enviar</button>
+        </div>
+        {msgs.length > 0 && <button className="wa-link ast-nova" onClick={() => { setMsgs([]); setErro(''); }}>Nova conversa</button>}
+      </div>
     </div>
   );
 }
@@ -9671,6 +9824,10 @@ export default function PainelPage() {
         <IconeIndicacao />
         <span>Indicação</span>
       </button>
+      <button className={`wa-nav-botao ${aba === 'assistente' ? 'ativo' : ''}`} onClick={() => setAba('assistente')} title="Assistente: peça pedidos, reenvios e avisos em texto ou print">
+        <IconeAssistente />
+        <span>Assistente</span>
+      </button>
       <button className={`wa-nav-botao ${aba === 'ads' ? 'ativo' : ''}`} onClick={() => setAba('ads')} title="Ads: campanhas, conjuntos e anúncios da Meta">
         <IconeAds />
         <span>Ads</span>
@@ -10203,6 +10360,17 @@ export default function PainelPage() {
             </section>
           )}
 
+
+          {/* ===== Assistente ===== */}
+          {aba === 'assistente' && (
+            <section className="wa-secao-prompt">
+              <header className="wa-topo">
+                <div className="wa-topo-titulo">Assistente</div>
+                <button className="wa-link so-celular" onClick={() => sair()}>Sair</button>
+              </header>
+              <AbaAssistenteOperacao senha={senha} papel={papel ?? ""} onErro={tratarErro} />
+            </section>
+          )}
 
           {/* ===== Indicação ===== */}
           {aba === 'indicacao' && (
@@ -11389,6 +11557,28 @@ function Estilos() {
         background: #f7f8fa; font: inherit; font-size: 12.5px; color: #3b4a54; padding: 5px 6px; }
 
       /* Prompt */
+      .ast { flex: 1; display: flex; flex-direction: column; min-height: 0; background: #f6f6f7; }
+      .ast-lista { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+      .ast-vazio { background: #fff; border-radius: 10px; padding: 16px; max-width: 560px; color: #333; font-size: 14px; }
+      .ast-vazio ul { margin: 6px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+      .ast-obs { color: #777; font-size: 12.5px; }
+      .ast-msg { max-width: 760px; border-radius: 10px; padding: 10px 12px; font-size: 14px; line-height: 1.45; display: flex; flex-direction: column; gap: 8px; }
+      .ast-msg.eu { align-self: flex-end; background: #0f0f11; color: #fff; }
+      .ast-msg.ia { align-self: flex-start; background: #fff; color: #111; border: 1px solid #e5e5e8; }
+      .ast-texto { white-space: pre-wrap; word-break: break-word; }
+      .ast-print { max-width: 260px; max-height: 320px; border-radius: 8px; object-fit: contain; }
+      .ast-acao { border: 1px solid #e3262f55; background: #fff5f5; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
+      .ast-acao.executada { border-color: #2e7d5b55; background: #eef8f2; }
+      .ast-acao.cancelada { opacity: .6; background: #f3f3f3; border-color: #ddd; }
+      .ast-acao.erro { border-color: #e3262f; }
+      .ast-acao-botoes { display: flex; gap: 12px; align-items: center; }
+      .ast-entrada { border-top: 1px solid #e5e5e8; background: #fff; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+      .ast-linha { display: flex; gap: 8px; align-items: flex-end; }
+      .ast-linha textarea { flex: 1; resize: none; border: 1px solid #ddd; border-radius: 8px; padding: 9px 10px; font: inherit; font-size: 14px; min-height: 40px; max-height: 140px; }
+      .ast-clip { border: 0; background: transparent; font-size: 20px; cursor: pointer; padding: 6px; }
+      .ast-anexo { display: flex; align-items: center; gap: 10px; }
+      .ast-anexo img { height: 56px; border-radius: 6px; }
+      .ast-nova { align-self: flex-start; font-size: 12.5px; }
       .wa-prompt { flex: 1; overflow-y: auto; padding: 20px; }
       .wa-carregando { padding: 40px; text-align: center; color: var(--wa-texto-2); }
       .wa-prompt-cartao { max-width: 920px; margin: 0 auto; background: #fff; border-radius: 10px; box-shadow: var(--wa-sombra);
