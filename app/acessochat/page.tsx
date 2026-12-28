@@ -6507,6 +6507,8 @@ function AbaAprovar({ senha, onErro, onAbrirConversa, onContagem }: {
   const carregar = useCallback(async () => {
     try {
       const r = await chamar<ListaForn>(senha, { acao: 'lista' }, FORNECEDOR_URL);
+      // A contagem do servidor para em 1.000 pedidos; os em aberto vêm todos na lista, então conta por ela
+      for (const st of ['aguardando', 'erro', 'parcial', 'enviando']) r.contagem[st] = r.pedidos.filter((p) => p.status === st).length;
       setDados(r);
       setErro('');
       onContagem((r.contagem.aguardando ?? 0) - r.pedidos.filter(soFaltaLink).length);
